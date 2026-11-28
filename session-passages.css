@@ -1,11 +1,14 @@
 /* Pasajes de la sesión (session-passages.js). Solo variables de tema. */
-.sp-pick { display: grid; justify-items: center; align-self: stretch; width: 100%; max-width: 100%; margin: 4px 0 0; min-width: 0; box-sizing: border-box; }
+.sp-pick { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; align-self: stretch; width: 100%; max-width: 100%; margin: 4px 0 0; min-width: 0; box-sizing: border-box; }
 .sp-pick[hidden] { display: none; }
 .sp-label { flex: none; align-self: center; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text3); }
 
 /* Centrada si cabe; si no, se desliza de lado sin cortar el primero. */
 .sp-chips { display: flex; align-items: center; gap: 8px; width: max-content; max-width: 100%; box-sizing: border-box; overflow-x: auto; padding: 2px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
 .sp-chips::-webkit-scrollbar { display: none; }
+.sp-chips.fade-end { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); }
+.sp-chips.fade-start { -webkit-mask-image: linear-gradient(to right, transparent, #000 36px); mask-image: linear-gradient(to right, transparent, #000 36px); }
+.sp-chips.fade-start.fade-end { -webkit-mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent); }
 .sp-chip { flex: none; font: inherit; font-size: 15px; font-weight: 650; min-height: 42px; padding: 7px 16px; border-radius: 21px; cursor: pointer;
   border: 1.5px solid var(--border2, var(--border)); background: var(--bg2, var(--bg)); color: var(--text);
   white-space: nowrap; -webkit-tap-highlight-color: transparent; touch-action: manipulation; transition: transform .12s ease, background .15s ease; }

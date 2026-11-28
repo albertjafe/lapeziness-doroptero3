@@ -161,7 +161,18 @@
     head.insertAdjacentElement('afterend', row);
     row.addEventListener('click', onRowClick);
     row.addEventListener('keydown', onRowKey);
+    // scroll no sube por el árbol: se escucha en captura.
+    row.addEventListener('scroll', () => markOverflow(row), true);
     return row;
+  }
+
+  // Difumina el borde por el que quedan más botones, para que se vea que la fila se desliza.
+  function markOverflow(row) {
+    const chips = row && row.querySelector('.sp-chips');
+    if (!chips) return;
+    const more = chips.scrollWidth - chips.clientWidth;
+    chips.classList.toggle('fade-start', more > 2 && chips.scrollLeft > 2);
+    chips.classList.toggle('fade-end', more > 2 && chips.scrollLeft < more - 2);
   }
 
   function renderRow(force) {
@@ -175,12 +186,12 @@
     const list = target ? choices(appDb(), target) : [];
     const plan = idle ? Pase.idlePlan() : null;
     const signature = [idle, targetKey(target), adding, picked.join(','), list.map(r => r.id + ':' + r.name).join(','), JSON.stringify(plan)].join('#');
-    if (!force && signature === lastSignature) return;
+    if (!force && signature === lastSignature) { markOverflow(row); return; }
     lastSignature = signature;
     if (!idle) { row.hidden = true; row.replaceChildren(); return; }
     row.hidden = false;
     const pase = Pase.chipHtml(plan);
-    if (!target) { row.innerHTML = '<div class="sp-chips">' + pase + '</div>'; return; }
+    if (!target) { row.innerHTML = '<div class="sp-chips">' + pase + '</div>'; markOverflow(row); return; }
     const showMov = !target.movId;
     const chips = list.map(r => {
       const on = picked.includes(String(r.id));
@@ -193,6 +204,7 @@
       : '<button type="button" class="sp-chip sp-add" data-sp-act="add" aria-label="Añadir un pasaje">＋ ' + (list.length ? 'Nuevo' : 'Pasaje') + '</button>';
     // Una sola línea: el botón «Iniciar» tiene que seguir a la vista en el iPhone.
     row.innerHTML = '<div class="sp-chips">' + pase + '<span class="sp-sep" aria-hidden="true"></span><span class="sp-label">Pasajes</span>' + chips + add + '</div>';
+    markOverflow(row);
     if (adding) {
       const input = row.querySelector('.sp-new-input');
       if (input) setTimeout(() => input.focus(), 30);

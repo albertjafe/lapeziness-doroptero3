@@ -113,4 +113,46 @@ test.describe('iPad', () => {
     await expect(row.getByRole('button', { name: 'Añadir un pasaje' })).toBeVisible();
     await page.screenshot({ path: 'test-results/session-passages-ipad.png' });
   });
+
+  // 28-11-2026: con muchos pasajes la fila se salía de la tarjeta por la derecha.
+  test('many passages scroll inside the card instead of spilling out', async ({ page }) => {
+    const many = JSON.parse(JSON.stringify(data));
+    const names = ['estribillo último', 'flautín reexpo', 'Saltos expo', 'saltos reexpo', 'coda final', 'acordes desarrollo'];
+    many.passageTracker.passages = names.map((name, i) => ({ id: 'p' + i, obraId: 'w', movId: 'm1', name, difficulty: 5, createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z' }));
+    await page.route('https://cdn.jsdelivr.net/**', route => route.fulfill({ status: 200, contentType: 'application/javascript', body: '/* offline */' }));
+    await page.addInitScript(d => {
+      localStorage.setItem('alberto_piano_v2', JSON.stringify(d));
+      localStorage.setItem('alberto_sync_v1', JSON.stringify({ localRevision: 0, dirtyRevision: 0, lastSyncedRevision: 0 }));
+    }, many);
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => typeof cronoHydrate === 'function' && window.SessionPassages);
+    await expect(page.locator('#splashScreen')).toHaveClass(/gone/, { timeout: 15000 });
+    await page.evaluate(async () => {
+      try { closeModal('modalCloudSync'); } catch (e) {}
+      await cronoHydrate();
+      showView('cronometro');
+      document.getElementById('cronoObraSelect').value = 'mov::w::m1';
+      cronoUpdateStartBtn();
+    });
+    const row = page.locator('#cronoPassagePick');
+    await expect(row.getByRole('button', { name: 'saltos reexpo' })).toBeAttached();
+    const box = await page.evaluate(() => {
+      const chips = document.querySelector('#cronoPassagePick .sp-chips');
+      const card = document.getElementById('cronoPassagePick').parentElement.getBoundingClientRect();
+      const r = chips.getBoundingClientRect();
+      return { left: r.left, right: r.right, cardLeft: card.left, cardRight: card.right, scrolls: chips.scrollWidth > chips.clientWidth, page: document.documentElement.scrollWidth, vw: innerWidth };
+    });
+    await page.screenshot({ path: 'test-results/session-passages-ipad-many.png' });
+    expect(box.right).toBeLessThanOrEqual(box.cardRight + 1);
+    expect(box.left).toBeGreaterThanOrEqual(box.cardLeft - 1);
+    expect(box.scrolls).toBe(true);
+    expect(box.page).toBeLessThanOrEqual(box.vw);
+    await expect(row.locator('.sp-chips')).toHaveClass(/fade-end/);
+    // El último se alcanza deslizando la fila.
+    await row.getByRole('button', { name: 'Añadir un pasaje' }).scrollIntoViewIfNeeded();
+    await expect(row.getByRole('button', { name: 'Añadir un pasaje' })).toBeInViewport();
+    await expect(row.locator('.sp-chips')).toHaveClass(/fade-start/);
+    await expect(row.locator('.sp-chips')).not.toHaveClass(/fade-end/);
+  });
 });
