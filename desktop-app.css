@@ -248,11 +248,11 @@
   html.platform-windows:not(#dk):not(#dk) body[data-view="obras"] #view-obras .obras-workbench { max-width: none !important; width: 100% !important; }
 
   /* ── Alemán: portada sobria, no cartel de marketing ─────────── */
-  html.platform-windows:not(#dk):not(#dk) #view-deutsch h1 { font-size: 24px !important; }
-  html.platform-windows:not(#dk):not(#dk) #view-deutsch :is(.german-hero h2, .german-start h2, .german-card h2) { font-size: 20px !important; line-height: 1.25 !important; }
-  html.platform-windows:not(#dk):not(#dk) #view-deutsch :is([class*="hero"]) :is(h2, h1) { font-size: clamp(22px, 2.2vw, 30px) !important; letter-spacing: -.02em !important; }
-  html.platform-windows:not(#dk):not(#dk) #view-deutsch :is([class*="hero"], .german-card) { padding: 20px 22px !important; border-radius: var(--desktop-card-radius) !important; }
-  html.platform-windows:not(#dk):not(#dk) #view-deutsch button { min-height: 38px !important; padding: 8px 16px !important; border-radius: 8px !important; }
+  html.platform-windows:not(#dk):not(#dk) #view-deutsch.german-legacy h1 { font-size: 24px !important; }
+  html.platform-windows:not(#dk):not(#dk) #view-deutsch.german-legacy :is(.german-hero h2, .german-start h2, .german-card h2) { font-size: 20px !important; line-height: 1.25 !important; }
+  html.platform-windows:not(#dk):not(#dk) #view-deutsch.german-legacy :is([class*="hero"]) :is(h2, h1) { font-size: clamp(22px, 2.2vw, 30px) !important; letter-spacing: -.02em !important; }
+  html.platform-windows:not(#dk):not(#dk) #view-deutsch.german-legacy :is([class*="hero"], .german-card) { padding: 20px 22px !important; border-radius: var(--desktop-card-radius) !important; }
+  html.platform-windows:not(#dk):not(#dk) #view-deutsch.german-legacy button { min-height: 38px !important; padding: 8px 16px !important; border-radius: 8px !important; }
 
   /* ── Premios / Hábitos ──────────────────────────────────────── */
   html.platform-windows:not(#dk):not(#dk) #view-premios .premios-wallet button { min-height: 34px !important; padding: 6px 13px !important; border-radius: 8px !important; }

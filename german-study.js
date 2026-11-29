@@ -1,338 +1,1026 @@
-/* Deutsch owns db.germanStudy and rebuilds the shared ledger from piano reward evidence. */
+/* Alemán (29-11-2026): tarjetas tipo Anki en db.deutschCards y el taxímetro de
+ * la hucha en db.germanStudy (sesiones → libro de premios compartido).
+ *
+ * Para que no haya lag: el repaso trabaja en memoria y pinta al instante; el
+ * documento (varios MB) se guarda en un momento tranquilo, al salir del repaso,
+ * al ocultar la app y antes de sincronizar. Cada toque ya no guarda ni repinta
+ * media app como antes (~1 s por toque en un iPhone). */
 (function(root) {
   'use strict';
-  const R=root.GermanRewards, P=root.PianoRewards, S=root.GermanSRS, I=root.GermanImport, T=root.GermanSession;
-  const MIN=R.CONFIG.minimumSeconds, CAP=R.CONFIG.curve.at(-1)[0], MIN_LABEL=(MIN/60)+' min';
-  const state=()=>T.ensure(db), uid=()=>crypto.randomUUID();
-  const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const euro=(n,digits=2)=>Number(n).toLocaleString('es-ES',{minimumFractionDigits:digits,maximumFractionDigits:digits})+' €';
-  const time=n=>{n=Math.floor(n || 0);return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');};
-  const minutes=n=>Math.floor((n || 0)/60)+' min';
-  const interval=n=>n<1?(Math.max(1,Math.round(n*1440))+' min'):n<2?'1 día':Math.round(n)+' días';
-  const typeLabels={de_es:'Alemán → español',es_de:'Español → alemán',expression:'Expresión',grammar:'Estructura gramatical',question_answer:'Pregunta y respuesta',cloze:'Completa el hueco',fill_blank:'Completa el hueco',translation:'Traducción',conjugation:'Conjugación',short_answer:'Respuesta breve',free_write:'Escritura libre'};
-  let deviceId, activeId=null, panel='dashboard', editingGoalId=null, deletingGoalId=null, lastTick=Date.now(), lastInteraction=Date.now(), lastSave=0;
-  let releaseLock=null, ownsLock=false, busy=false, qualifiedBefore=false, error='';
-  const lockToken=uid();
-  try {deviceId=localStorage.getItem('german_device_v1');if (!deviceId) {deviceId=uid();localStorage.setItem('german_device_v1',deviceId);}} catch {deviceId=uid();}
-  const current=()=>state().sessions.find(s=>s.id===activeId && !s.endedAt);
-  const entries=(goals=state().goals)=>{
-    const german=R.ledger(state().sessions,goals);
-    return P?P.combinedLedger(german,P.ledger(P.studyState(db).sessions,goals),goals):german;
+  const R = root.GermanRewards, P = root.PianoRewards, T = root.GermanSession, K = root.DeutschCore, I = root.GermanImport;
+  const doc = root.document;
+  const MIN_S = R.CONFIG.minimumSeconds, MIN_LABEL = (MIN_S / 60) + ' min';
+  const GRADE_LABELS = ['Otra vez', 'Difícil', 'Bien', 'Fácil'];
+  const study = () => T.ensure(db);
+  const uid = () => root.crypto.randomUUID();
+  const shortId = prefix => prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  const esc = x => String(x ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const multiline = x => esc(x).replace(/\n/g, '<br>');
+  const euro = (n, digits = 2) => Number(n).toLocaleString('es-ES', { minimumFractionDigits: digits, maximumFractionDigits: digits }) + ' €';
+  const clock = n => { n = Math.floor(n || 0); return String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0'); };
+  const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+  const $ = id => doc.getElementById(id);
+
+  // ---------- Tarjetas ----------
+  const migratedMaterials = new Set();
+  function store() {
+    db.deutschCards ||= { version: 1, decks: [], cards: [], reviews: [], settings: {} };
+    const s = db.deutschCards;
+    for (const key of ['decks', 'cards', 'reviews']) if (!Array.isArray(s[key])) s[key] = [];
+    if (!s.settings || typeof s.settings !== 'object' || Array.isArray(s.settings)) s.settings = {};
+    migrateMaterials(s);
+    return s;
+  }
+  // Las clases importadas antes (germanStudy.materials) pasan a ser mazos, con
+  // los mismos ids: en todos los aparatos sale igual y no se duplica.
+  function migrateMaterials(s) {
+    const st = db.germanStudy;
+    if (!st || !Array.isArray(st.materials)) return;
+    for (const m of st.materials) {
+      if (!m || !m.id || migratedMaterials.has(m.id)) continue;
+      migratedMaterials.add(m.id);
+      if (s.decks.some(d => d.id === m.id || d.legacyId === m.id)) continue;
+      const at = Date.parse(m.importedAt) || Date.now();
+      s.decks.push({ id: m.id, name: (m.metadata && m.metadata.title) || 'Clase', createdAt: at, legacyId: m.id });
+      const ids = new Set(s.cards.map(c => c.id));
+      for (const c of m.cards || []) {
+        if (!c || !c.id || ids.has(c.id)) continue;
+        const extra = [c.explanation, ...(Array.isArray(c.examples) ? c.examples : [])].filter(Boolean).join('\n');
+        const card = { id: c.id, deckId: m.id, front: K.htmlToText(c.front), back: K.htmlToText(c.back), createdAt: at };
+        if (extra) card.extra = K.htmlToText(extra);
+        if (c.hint) card.hint = K.htmlToText(c.hint);
+        s.cards.push(card);
+      }
+      const done = new Set(s.reviews.map(r => r.id));
+      for (const r of st.reviews || []) {
+        if (!r || !r.cardId || done.has(r.id) || !(m.cards || []).some(c => c.id === r.cardId)) continue;
+        const g = K.GRADES.indexOf(r.grade) + 1;
+        if (g > 0) s.reviews.push({ id: r.id, c: r.cardId, t: Date.parse(r.at) || at, g });
+      }
+    }
+  }
+
+  let model = null, modelDirty = false;
+  function getModel(force) {
+    const s = store(), now = Date.now();
+    const day = K.dayKey(now);
+    const sig = [s.cards.length, s.reviews.length, s.decks.length, s.settings.updatedAt || '', day].join('|');
+    if (!force && !modelDirty && model && model.store === s && model.sig === sig) return model;
+    const cfg = K.config(s.settings, now);
+    const decks = new Map(s.decks.filter(d => d && d.id && !d.deletedAt).map(d => [d.id, d]));
+    const all = s.cards.filter(c => c && c.id && !c.deletedAt && decks.has(c.deckId));
+    const active = all.filter(c => !c.suspended);
+    const built = K.buildStates(all, s.reviews, cfg);
+    model = { store: s, sig, cfg, day, decks, all, active, states: built.states, history: built.history };
+    modelDirty = false;
+    return model;
+  }
+  function invalidate() { modelDirty = true; }
+
+  // Mazos con jerarquía de Anki («Deutsch::A1»): también los padres sin tarjetas.
+  function deckRows(m) {
+    const paths = new Map();
+    for (const d of m.decks.values()) {
+      const parts = String(d.name).split('::').map(x => x.trim()).filter(Boolean);
+      for (let i = 1; i <= parts.length; i++) {
+        const path = parts.slice(0, i).join('::');
+        if (!paths.has(path)) paths.set(path, { path, depth: i - 1, label: parts[i - 1], deckIds: new Set(), deck: null });
+      }
+      paths.get(parts.join('::') || d.name)?.deckIds.add(d.id);
+      if (parts.length) paths.get(parts.join('::')).deck = paths.get(parts.join('::')).deck || d;
+    }
+    const rows = [...paths.values()].sort((a, b) => a.path.localeCompare(b.path, 'de'));
+    for (const row of rows) for (const other of rows) if (other.path.startsWith(row.path + '::')) other.deckIds.forEach(id => row.deckIds.add(id));
+    return rows;
+  }
+  function deckSet(deckKey, m) {
+    if (!deckKey) return null;
+    const row = deckRows(m).find(r => r.path === deckKey || (r.deck && r.deck.id === deckKey));
+    return row ? row.deckIds : new Set([deckKey]);
+  }
+  function countsFor(m, deckIds, extra = {}) {
+    const today = K.todayCounts(m.history, Date.now(), m.cfg);
+    const cards = deckIds ? m.active.filter(c => deckIds.has(c.deckId)) : m.active;
+    return Object.assign(K.next(cards, m.states, Object.assign({ now: Date.now(), cfg: m.cfg, newDone: today.newDone, reviewDone: today.reviewDone }, extra)), { today, cards });
+  }
+  const dueTotal = c => c.new + c.learn + c.review;
+
+  // ---------- Guardado tranquilo ----------
+  let dirty = false, flushTimer = null;
+  function touch() {
+    dirty = true;
+    try { if (typeof _localEditGeneration === 'number') _localEditGeneration++; } catch (e) {}
+    // Guardar el documento entero cuesta ~0,5 s en un iPhone: con el repaso
+    // abierto se guarda cada 5 min; siempre al cerrarlo y al cambiar de app.
+    if (!flushTimer) flushTimer = setTimeout(idleFlush, reviewOpen() ? 300000 : 30000);
+  }
+  function idleFlush() {
+    flushTimer = null;
+    if (!dirty) return;
+    // No en medio de un toque: espera a que la tarjeta esté pintada y leyéndose.
+    if (Date.now() - lastInteraction < 1500) { flushTimer = setTimeout(idleFlush, 1500); return; }
+    flush();
+  }
+  function flush() {
+    clearTimeout(flushTimer); flushTimer = null;
+    if (!dirty) return true;
+    dirty = false;
+    // Solo el alemán (como GermanSession.finish): nadie lee este campo y el
+    // libro combinado con el piano recorría todo el historial en cada guardado.
+    try { study().ledger = R.ledger(study().sessions, study().goals); } catch (e) {}
+    let ok = false;
+    try { ok = saveData() !== false; } catch (e) { ok = false; }
+    if (!ok) { dirty = true; message('No se ha podido guardar en este aparato. Libera espacio y vuelve a intentarlo.'); return false; }
+    try { if (typeof root.cronoUpdatePianoReward === 'function') root.cronoUpdatePianoReward(); } catch (e) {}
+    return true;
+  }
+
+  // ---------- Taxímetro (hucha) ----------
+  let deviceId, activeId = null, lastTick = Date.now(), lastInteraction = Date.now();
+  let releaseLock = null, ownsLock = false, qualifiedBefore = false;
+  const lockToken = uid();
+  try { deviceId = localStorage.getItem('german_device_v1'); if (!deviceId) { deviceId = uid(); localStorage.setItem('german_device_v1', deviceId); } } catch (e) { deviceId = uid(); }
+  const current = () => study().sessions.find(s => s.id === activeId && !s.endedAt);
+  const entries = (goals = study().goals) => {
+    const german = R.ledger(study().sessions, goals);
+    return P ? P.combinedLedger(german, P.ledger(P.studyState(db).sessions, goals), goals) : german;
   };
   function activeGoal() {
-    // Concurrent offline creations are queued deterministically, never both active.
-    return state().goals.filter(g=>!g.archivedAt&&!g.deletedAt).sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id))[0];
-  }
-  function sharedGoalSessionActive(goalId) {
-    const germanActive=state().sessions.some(s=>s.goalId===goalId&&!s.endedAt);
-    const pianoActive=root.crono && root.crono.state!=='idle' && !root.crono.isRest && root.crono.rewardGoalId===goalId;
-    return Boolean(germanActive || pianoActive);
-  }
-  function message(text) { error=text;const el=document.getElementById('germanError');if(el) {el.textContent=text;el.hidden=!text;} }
-  function persist() {
-    state().ledger=entries();
-    if (saveData()===false) {const s=current();if(s) s.status='paused';if(panel==='study')render();throw new Error('No se ha podido guardar. La sesión está pausada; libera espacio y pulsa Reintentar guardado.');}
-    if(typeof root.cronoUpdatePianoReward==='function')root.cronoUpdatePianoReward();
-    lastSave=Date.now();
+    return study().goals.filter(g => !g.archivedAt && !g.deletedAt).sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))[0];
   }
   async function lock() {
     if (ownsLock) return true;
-    if (navigator.locks) return new Promise((resolve,reject)=> {
-      navigator.locks.request('german-study-session-v1',{ifAvailable:true},async acquired=> {
-        if (!acquired) {resolve(false);return;}
-        ownsLock=true;resolve(true);
-        await new Promise(done=>{releaseLock=done;});
-        ownsLock=false;
+    if (root.navigator.locks) return new Promise((resolve, reject) => {
+      root.navigator.locks.request('german-study-session-v1', { ifAvailable: true }, async acquired => {
+        if (!acquired) { resolve(false); return; }
+        ownsLock = true; resolve(true);
+        await new Promise(done => { releaseLock = done; });
+        ownsLock = false;
       }).catch(reject);
     });
-    // Older browsers: short renewable lease. Suspended tabs cannot add unobserved time.
-    const lease=JSON.parse(localStorage.getItem('german_lease_v1') || 'null');
-    if (lease && lease.until>Date.now() && lease.token!==lockToken) return false;
-    localStorage.setItem('german_lease_v1',JSON.stringify({token:lockToken,until:Date.now()+15000}));
-    ownsLock=JSON.parse(localStorage.getItem('german_lease_v1')).token===lockToken;
+    const lease = JSON.parse(localStorage.getItem('german_lease_v1') || 'null');
+    if (lease && lease.until > Date.now() && lease.token !== lockToken) return false;
+    localStorage.setItem('german_lease_v1', JSON.stringify({ token: lockToken, until: Date.now() + 15000 }));
+    ownsLock = JSON.parse(localStorage.getItem('german_lease_v1')).token === lockToken;
     return ownsLock;
   }
   function unlock() {
-    releaseLock?.();releaseLock=null;ownsLock=false;
-    if (!navigator.locks) try {const lease=JSON.parse(localStorage.getItem('german_lease_v1') || 'null');if(lease?.token===lockToken)localStorage.removeItem('german_lease_v1');} catch {}
+    if (releaseLock) releaseLock();
+    releaseLock = null; ownsLock = false;
+    if (!root.navigator.locks) try { const lease = JSON.parse(localStorage.getItem('german_lease_v1') || 'null'); if (lease && lease.token === lockToken) localStorage.removeItem('german_lease_v1'); } catch (e) {}
   }
-  function visible() {return !document.hidden && document.body.dataset.view==='deutsch' && panel==='study';}
-  function advance(now=Date.now()) {
-    const s=current();if (!s || !ownsLock || s.status!=='running') {lastTick=now;return;}
-    if (!navigator.locks) {
-      const lease=JSON.parse(localStorage.getItem('german_lease_v1') || 'null');
-      if (lease?.token!==lockToken) {s.status='paused';ownsLock=false;render();return;}
-      localStorage.setItem('german_lease_v1',JSON.stringify({token:lockToken,until:now+15000}));
+  const todaySeconds = () => R.summarizeDays(study().sessions)[R.dayKey()] || 0;
+  // El tiempo cuenta con el repaso abierto y a la vista; el estudio libre, también en segundo plano.
+  const counting = () => !doc.hidden && (reviewOpen() || doc.body.dataset.view === 'deutsch');
+  function advance(now = Date.now()) {
+    const s = current();
+    if (!s || !ownsLock || s.status !== 'running') { lastTick = now; return; }
+    if (!root.navigator.locks) {
+      const lease = JSON.parse(localStorage.getItem('german_lease_v1') || 'null');
+      if (!lease || lease.token !== lockToken) { s.status = 'paused'; ownsLock = false; paint(); return; }
+      localStorage.setItem('german_lease_v1', JSON.stringify({ token: lockToken, until: now + 15000 }));
     }
-    const running=T.tick(s,{now,lastTick,lastInteraction,visible:visible(),allowBackground:s.mode==='free'});lastTick=now;
-    const today=R.dayKey(),qualified=(R.summarizeDays(state().sessions)[today] || 0)>=R.CONFIG.minimumSeconds;
-    if (!running || now-lastSave>=10000 || qualified!==qualifiedBefore) persist();
+    const running = T.tick(s, { now, lastTick, lastInteraction, visible: s.mode === 'free' || counting(), allowBackground: s.mode === 'free' });
+    lastTick = now;
+    const qualified = todaySeconds() >= MIN_S;
+    touch();
     if (qualified && !qualifiedBefore) {
-      document.getElementById('germanMeter')?.classList.add('qualified');
-      const habit=R.implantationStatus(state().sessions,today),weekly=R.consistencyBonuses(state().sessions,today).find(item=>item.date===today);
-      let milestone='¡'+MIN_LABEL+'! Día conseguido y recompensa consolidada.';
-      if(weekly)milestone+=' Bonus de constancia +'+weekly.points+' punto.';
-      if(habit.establishedToday)milestone+=' Hábito implantado: la tarifa estable empieza mañana.';
-      const el=document.getElementById('germanMilestone');if(el)el.textContent=milestone;
+      flush();
+      const habit = R.implantationStatus(study().sessions, R.dayKey());
+      toast('¡' + MIN_LABEL + ' de alemán! Día conseguido' + (habit.establishedToday ? ' · hábito implantado' : '') + '.');
     }
-    qualifiedBefore=qualified;
-    if (!running) render();
+    qualifiedBefore = qualified;
+    if (!running) paint();
   }
-  function pause() {const s=current();if(s && ownsLock) {advance();s.status='paused';persist();} }
-  // The shared wallet, goals, streaks and achievements live in Premios.
-  function premiosLink() {
-    const P=window.PianoRewards,data=typeof db!=='undefined'?db:null;
-    let goal=null,progress=null;
-    try{goal=P&&data?P.activeGoal(data):null;progress=goal?P.goalProgressForDb(data,goal.id):null;}catch(error){goal=null;}
-    return `<section class="german-card german-premios-link"><span class="german-eyebrow">HUCHA COMPARTIDA</span><h2>${goal?esc(goal.name):'Sin objetivo de compra'}</h2><p>${goal&&progress?euro(progress.amount)+' / '+euro(goal.amount)+' · el alemán y el piano llenan la misma hucha.':'Crea un objetivo de compra en Premios: el alemán y el piano llenan la misma hucha.'}</p><button type="button" class="german-primary" onclick="openPremios()">Abrir Premios</button></section>`;
-  }
-  function goalForm(goal=null) {return `<form id="germanGoalForm" class="german-form"${goal?` data-goal-id="${esc(goal.id)}"`:''}><label>Nombre del objetivo<input name="name" required maxlength="80" placeholder="Kindle" autocomplete="off" value="${esc(goal?.name || '')}"></label><label>Importe (€)<input name="amount" type="number" min="0.01" max="100000000" step="0.01" required value="${esc(goal?.amount ?? 150)}"></label>${goal?`<output id="germanGoalEquivalence" class="german-goal-equivalence" aria-live="polite">${goalEquivalence(goal,goal.amount,goal.name)}</output>`:''}<div class="german-goal-form-actions">${goal?'<button type="button" data-action="cancel-goal-edit">Cancelar</button>':''}<button class="german-primary" type="submit">${goal?'Guardar cambios':'Crear objetivo'}</button></div></form>`;}
-  function goalEquivalence(goal,amount,name) {
-    if(!Number.isFinite(amount) || amount<.01 || amount>1e8)return 'Introduce un precio válido para ver la equivalencia.';
-    const updated={...goal,amount:Math.round(amount*100)/100};
-    const goals=state().goals.map(g=>g.id===goal.id?updated:g);
-    const before=R.goalProgress(goal,entries(),state().sessions);
-    const after=R.goalProgress(updated,entries(goals),state().sessions);
-    const percent=Math.min(100,after.amount/updated.amount*100);
-    return `<span>Mismas sesiones · nuevo precio</span><strong>${euro(before.amount)} → ${euro(after.amount)} de ${euro(updated.amount)}</strong><small>${percent.toFixed(1).replace('.',',')} %${after.complete?' · Objetivo conseguido':''} · Solo para ${esc(name || goal.name)}. El saldo se limita al precio; no hay sobrante transferible.</small>`;
-  }
-  function deckStats(material) {
-    const states=material.cards.map(c=>S.cardState(c.id,state().reviews)),now=Date.now();
-    return {newCount:states.filter(s=>!s.reviews).length,dueCount:states.filter(s=>s.nextReview && Date.parse(s.nextReview)<=now).length};
-  }
-  function importer() {
-    return `<section class="german-card german-import"><div><span class="german-eyebrow">AÑADIR CONTENIDO</span><h2>Importar una clase</h2><p>Admite vocabulario, expresiones, estructuras, preguntas y tarjetas con huecos.</p></div><label class="german-file"><span>Elegir archivo .json o .csv</span><input id="germanImportFile" type="file" accept=".json,.csv,application/json,text/csv"></label><details><summary>Formato y prompt para la IA</summary><p>Hasta 2 MB y 2.000 elementos. El CSV usa front,back y puede añadir type, hint, explanation y tags.</p><div class="german-import-actions"><button data-action="example">Descargar ejemplo</button><button data-action="copy-prompt">Copiar prompt para IA</button></div><textarea id="germanPrompt" aria-label="Prompt para IA" readonly rows="8">${esc(I.AI_PROMPT)}</textarea></details></section>`;
-  }
-  function decks() {
-    const materials=state().materials;
-    return `<section class="german-decks"><div class="german-section-heading"><div><span class="german-eyebrow">POR CLASE O TEMA</span><h2>Tus tarjetas</h2></div><span>${materials.reduce((n,m)=>n+m.cards.length,0)} en total</span></div><div class="german-deck-grid">${materials.map((m,index)=>{const stats=deckStats(m),label=m.metadata.title || 'Clase '+(index+1);return `<article class="german-deck"><div class="german-deck-number" aria-hidden="true">${String(index+1).padStart(2,'0')}</div><div class="german-deck-copy"><span class="german-eyebrow">${esc(m.metadata.date || 'CLASE '+(index+1))}</span><h3>${esc(label)}</h3><p>${m.cards.length} tarjetas · ${stats.dueCount} pendientes · ${stats.newCount} nuevas</p>${m.metadata.notes?`<small>${esc(m.metadata.notes)}</small>`:''}</div><button class="german-deck-study" data-action="material" data-id="${esc(m.id)}" ${m.cards.length?'':'disabled'}>Estudiar esta clase</button></article>`;}).join('') || '<div class="german-empty"><strong>Tu primera clase aparecerá aquí.</strong><p>Importa el archivo creado a partir de tus materiales y podrás empezar a repasarlo.</p></div>'}</div></section>`;
-  }
-  function dashboard() {
-    const st=state(),today=R.dayKey(), totals=R.summarizeDays(st.sessions), streak=R.streakStats(st.sessions,today), ledger=entries(), goal=activeGoal(), habit=R.implantationStatus(st.sessions,today);
-    const visibleGoalIds=new Set(st.goals.filter(g=>!g.deletedAt).map(g=>g.id));
-    const earned=ledger.filter(e=>e.date===today&&visibleGoalIds.has(e.goalId)).reduce((n,e)=>n+e.finalReward,0);
-    const weekStart=R.shiftDay(today,-((new Date().getDay()+6)%7));
-    const week=Object.entries(totals).filter(([d])=>d>=weekStart && d<=today).reduce((n,[,s])=>n+s,0);
-    const cards=st.materials.flatMap(m=>m.cards);
-    const states=cards.map(c=>S.cardState(c.id,st.reviews));
-    const fresh=states.filter(s=>!s.reviews).length, due=states.filter(s=>s.nextReview && Date.parse(s.nextReview)<=Date.now()).length;
-    const daySeconds=totals[today] || 0;
-    const pending=totals[today]>0 && totals[today]<MIN;
-    const session=current();
-    const habitHeadline=habit.phase==='stable'?'Implantado':(habit.establishedToday?'15/15':Math.min(habit.windowCount,habit.requiredDays)+'/'+habit.requiredDays+' días');
-    const habitCopy=habit.phase==='stable'
-      ? 'Tarifa estable activa desde '+habit.stableFrom+'. Mantienes los bonus de racha y constancia.'
-      : habit.establishedToday
-        ? 'Hábito conseguido hoy. Mañana entra la tarifa estable.'
-        : 'Bonus de implantación activo: consigue '+habit.requiredDays+' días de al menos '+MIN_LABEL+' dentro de cualquier ventana de '+habit.windowDays+' días.';
-    return `<section class="german-launch"><div><span class="german-eyebrow">REPASO ESPACIADO</span><h1>Una app sencilla para recordar tu alemán.</h1><p>${due} tarjetas para repasar · ${fresh} nuevas. Elige todas o entra en una clase concreta.</p></div><div class="german-launch-actions"><button class="german-primary" data-action="${session?'resume':'start'}">${session?'Continuar sesión':'Estudiar tarjetas'}</button><button data-action="free" ${session?'disabled':''}>Estudio libre</button></div><p class="german-muted">En estudio libre puedes hacer fichas, escuchar alemán o trabajar fuera de la app. El mismo taxímetro seguirá contando.</p></section>
-      <section class="german-dashboard-meter" aria-label="Resumen del taxímetro"><div><span>Hoy</span><strong>${time(totals[today])}</strong></div><div><span>Hucha de hoy</span><strong>${euro(earned,3)}${pending?' pendiente':''}</strong></div><div><span>Racha</span><strong>${streak.current} días</strong></div><div><span>Implantación</span><strong>${habitHeadline}</strong></div></section><section class="german-habit-phase ${habit.phase==='stable'?'is-stable':''}" aria-label="Estado del hábito de alemán"><strong>${habit.phase==='stable'?'Tarifa estable':'Tarifa de implantación'}</strong><p>${habitCopy}</p><small>Implantación: 15/21 · tarifa actual 15/30/45/60 min = ${habit.phase==='stable'?'0,50 / 0,80 / 1,10 / 1,40':'1,00 / 1,25 / 1,55 / 2,00'} pts · +1 pt cada 7 días consecutivos cualificados.</small></section>
-      ${decks()}${importer()}${premiosLink()}
-      <details class="german-card german-history"><summary>Actividad e historial</summary><div class="german-activity" aria-label="Actividad de los últimos 14 días">${Array.from({length:14},(_,i)=>{const day=R.shiftDay(today,i-13),seconds=totals[day] || 0;return `<div class="${seconds>=MIN?'done':seconds?'partial':''}" title="${day}: ${minutes(seconds)}" aria-label="${day}: ${minutes(seconds)}"><span>${day.slice(8)}</span></div>`;}).join('')}</div><p class="german-muted">${st.reviews.filter(r=>r.cardId).length} tarjetas revisadas · ${minutes(week)} esta semana · mejor racha: ${streak.best} días.</p>${st.goals.filter(g=>g.archivedAt&&!g.deletedAt).map(g=>{const p=R.goalProgress(g,ledger,st.sessions);return `<p><strong>${esc(g.name)}</strong> · ${euro(p.amount)} / ${euro(g.amount)} · ${esc(p.completedOn || 'En progreso')}</p>`;}).join('')}<div class="german-ledger">${ledger.filter(e=>visibleGoalIds.has(e.goalId)).slice(-30).reverse().map(e=>`<p>${esc(e.date)} · ${e.source==='piano'?'Piano':'Alemán'} · ${minutes(e.duration)} · ${euro(e.finalReward,3)} ${e.qualified?'':'(pendiente)'}</p>`).join('')}</div><button data-action="export-ledger">Descargar historial completo</button></details>`;
-  }
-  function itemMarkup(s) {
-    const item=s.queue[s.index], m=item && state().materials.find(m=>m.id===item.materialId);
-    const content=item && m?.[item.kind==='card'?'cards':'exercises'].find(c=>c.id===item.contentId);
-    if (!content) return `<div class="german-card german-study-content german-study-complete"><span aria-hidden="true">✓</span><h2>Repaso terminado</h2><p>Ya has visto las tarjetas de esta tanda. Puedes repetir o dejar que el algoritmo programe el siguiente repaso.</p><button data-action="more">Repasar otra tanda</button></div>`;
-    const disabled=s.status!=='running' || !ownsLock?'disabled':'';
-    const explanation=content.explanation?`<p class="german-explanation">${esc(content.explanation)}</p>`:'';
-    const hint=content.hint?`<details><summary>Pista</summary><p>${esc(content.hint)}</p></details>`:'';
-    const heading=`<div class="german-card-meta"><span class="german-eyebrow">${esc(m.metadata.title)}</span><span>${s.index+1} / ${s.queue.length}</span></div>`;
-    if (item.kind==='card') {
-      const previous=S.cardState(content.id,state().reviews),labels={again:'Otra vez',hard:'Difícil',good:'Bien',easy:'Fácil'};
-      return `<article class="german-flashcard german-study-content ${s.revealed?'is-revealed':''}" ${s.revealed?'':'data-action="reveal" role="button" tabindex="0"'}>${heading}<div class="german-card-face"><span class="german-type">${esc(typeLabels[content.type] || content.type)}</span><h2>${esc(content.front)}</h2>${hint}${s.revealed?`<div class="german-answer"><h3>${esc(content.back)}</h3>${explanation}${(content.examples || []).map(e=>`<p>${esc(e)}</p>`).join('')}</div>`:'<p class="german-flip-hint">Pulsa la tarjeta o la barra espaciadora para darle la vuelta</p>'}</div>${s.revealed?`<div class="german-grades" aria-label="Califica tu recuerdo">${S.GRADES.map((g,i)=>{const next=S.schedule(previous,g);return `<button data-action="grade" data-id="${g}" ${disabled}><small>${i+1}</small><strong>${labels[g]}</strong><span>${interval(next.interval)}</span></button>`;}).join('')}</div>`:`<button class="german-primary german-reveal" data-action="reveal" ${disabled}>Mostrar respuesta</button>`}</article>`;
-    }
-    return `<article class="german-card german-study-content">${heading}<span class="german-type">${esc(typeLabels[content.type] || content.type)}</span><h2>${esc(content.prompt)}</h2>${hint}<label for="germanAnswer">Tu respuesta</label><textarea id="germanAnswer" rows="4" ${s.checked?'readonly':''}>${esc(s.draftAnswer || '')}</textarea>${s.checked?`<div class="german-answer"><h3>${content.type==='free_write'?'Solución modelo':s.correct?'Correcto ✓':'Revisa tu respuesta'}</h3><p>${esc(content.answer || content.acceptedAnswers?.join(' / '))}</p>${explanation}</div>${content.type==='free_write'?`<div class="german-grades">${[['correct','Correcto'],['partial','Parcial'],['incorrect','Incorrecto']].map(([v,l])=>`<button data-action="self-grade" data-id="${v}" ${disabled}>${l}</button>`).join('')}</div>`:`<button data-action="next-exercise" ${disabled}>Siguiente</button>`}`:`<button class="german-primary" data-action="check" ${disabled}>${content.type==='free_write'?'Ver solución modelo':'Comprobar respuesta'}</button>`}</article>`;
-  }
-  function study() {
-    const s=current();if (!s) {panel='dashboard';return dashboard();}
-    const running=s.status==='running' && ownsLock;
-    const goal=state().goals.find(g=>g.id===s.goalId);
-    const free=s.mode==='free';
-    return `<section class="german-meter german-taximeter ${running?'':'is-paused'}" id="germanMeter" aria-label="Taxímetro de alemán y objetivo compartido"><header><div><span>HUCHA COMPARTIDA</span><strong id="germanGoalName">${esc(goal?.name || 'Sin objetivo')}</strong></div><button type="button" data-action="goal-manager">Gestionar</button></header><div class="german-taximeter-main"><div><span>ALEMÁN HOY</span><strong id="germanMoney" class="german-money" aria-live="off">0,00 €</strong><small id="germanMoneyLabel">Pendiente · se consolida a los ${MIN_LABEL}</small></div><div><span>OBJETIVO TOTAL</span><strong id="germanGoalBalance">0,00 € / 0,00 €</strong></div></div><div class="german-taximeter-progress" aria-hidden="true"><i id="germanGoalProgress"></i></div><footer><strong id="germanMinimum"></strong><span id="germanBonus"></span></footer><p id="germanMilestone" role="status"></p><div class="german-taximeter-session"><div><span>Hoy</span><strong id="germanTime">00:00</strong></div><div><span>Esta sesión</span><strong id="germanSessionTime">00:00</strong></div><span class="german-status">${running?'En marcha':'En pausa'}</span></div><div class="german-session-controls"><button data-action="${running?'pause':'resume'}">${running?'Pausar':'Continuar'}</button><button data-action="finish" aria-label="Terminar sesión">Terminar</button></div><small class="german-taximeter-note">${free?'Continúa en segundo plano; recuerda pausarla o terminarla.':'Se pausa al salir o tras 5 min sin interactuar.'}</small></section>${free?`<section class="german-free-study"><div class="german-free-icon" aria-hidden="true">Ä</div><span class="german-eyebrow">EL TIEMPO TAMBIÉN CUENTA FUERA DE LAS TARJETAS</span><h2>Estudio libre</h2><p>Haz una ficha, escucha alemán activamente, practica conversación o trabaja con cualquier otro material.</p><strong>${running?'El taxímetro está contando':'La sesión está en pausa'}</strong></section>`:itemMarkup(s)}`;
-  }
-  function updateMeter() {
-    if (panel!=='study' || !current()) return;
-    const st=state(), s=current(), today=R.dayKey(), total=R.summarizeDays(st.sessions)[today] || 0, streak=R.streakStats(st.sessions,today), habit=R.implantationStatus(st.sessions,today);
-    const ledger=entries(), rows=ledger.filter(e=>e.date===today && e.goalId===s.goalId), goal=st.goals.find(g=>g.id===s.goalId);
-    const qualified=total>=MIN, bonus=R.streakMultiplier(streak.prospective);
-    const germanRows=rows.filter(e=>e.source==='german');
-    const germanConsolidated=germanRows.reduce((n,e)=>n+e.finalReward,0);
-    const germanPendingRaw=germanRows.filter(e=>!e.qualified).reduce((n,e)=>n+(e.potentialMicroEuros || 0)/1e6,0);
-    const earnedWithoutPendingGerman=ledger.filter(e=>e.goalId===s.goalId && !(e.date===today && e.source==='german')).reduce((n,e)=>n+e.finalReward,0);
-    const germanToday=goal?(qualified?germanConsolidated:Math.min(Math.max(0,goal.amount-earnedWithoutPendingGerman),germanPendingRaw)):0;
-    const consolidatedGoalTotal=ledger.filter(e=>e.goalId===s.goalId).reduce((n,e)=>n+e.finalReward,0);
-    const goalTotal=goal?Math.min(goal.amount,consolidatedGoalTotal+(qualified?0:germanToday)):0;
-    const percent=goal?.amount?Math.min(100,Math.max(0,goalTotal/goal.amount*100)):0;
-    const set=(id,text)=>{const el=document.getElementById(id);if(el && el.textContent!==text)el.textContent=text;};
-    set('germanMoney',euro(germanToday,2));
-    set('germanMoneyLabel',goal?(qualified?'Consolidado':'Pendiente · se consolida a los '+MIN_LABEL):'Crea un objetivo para activar la hucha');
-    set('germanGoalName',goal?.name || 'Sin objetivo');
-    set('germanGoalBalance',goal?euro(goalTotal,2)+' / '+euro(goal.amount,2):'Alemán + piano');
-    const progress=document.getElementById('germanGoalProgress');if(progress)progress.style.width=percent+'%';
-    set('germanTime',time(total));set('germanSessionTime',time(s.segments.reduce((n,e)=>n+e.seconds,0)));
-    const phaseText=habit.phase==='stable'?'tarifa estable':'implantación '+Math.min(habit.windowCount,habit.requiredDays)+'/'+habit.requiredDays;
-    set('germanBonus','+'+Math.round((bonus-1)*100)+' % por racha de '+streak.prospective+' días'+(qualified?'':' al cualificar hoy')+' · '+phaseText);
-    set('germanMinimum',qualified?(total>=CAP?'Límite diario alcanzado · puedes seguir estudiando':MIN_LABEL+' mínimos ✓'):'Faltan '+time(Math.ceil(MIN-total))+' para consolidar');
-    const meter=document.getElementById('germanMeter');if(meter)meter.classList.toggle('is-paused',s.status!=='running'||!ownsLock);
-  }
-  function render() {
-    const el=document.getElementById('germanContent');if(!el)return;
-    el.innerHTML=panel==='study'?study():dashboard();
-    document.getElementById('view-deutsch').dataset.panel=panel;
-    document.querySelectorAll('[data-german-panel]').forEach(b=>b.setAttribute('aria-current',b.dataset.germanPanel===panel?'page':'false'));
-    message(error);updateMeter();
-  }
-  async function start(mode='cards',materialId='') {
-    if (!(await lock())) throw new Error('Hay una sesión de Deutsch abierta en otra pestaña. Termínala allí o cierra esa pestaña.');
-    let s=current();
+  // mode: 'cards' (repaso) o 'free' (estudio libre). Devuelve false si otra pestaña cuenta el tiempo.
+  async function ensureSession(mode) {
+    if (!(await lock())) return false;
+    let s = current() || study().sessions.filter(x => x.deviceId === deviceId && !x.endedAt).sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0];
+    if (s && (s.mode || 'cards') !== mode) { advance(); T.finish(study(), s.id); s = null; }
     if (!s) {
-      s=state().sessions.find(session=>session.deviceId===deviceId && !session.endedAt);
-      if(s)activeId=s.id;
+      const goal = activeGoal();
+      s = T.create({ id: uid(), deviceId, goalId: goal ? goal.id : null, queue: [] });
+      s.mode = mode; s.activity = mode === 'free' ? 'free-study' : 'cards';
+      study().sessions.push(s);
     }
-    if (!s) {
-      const queue=mode==='free'?[]:S.queue(state(),{mode:'cards',materialId});
-      if (mode!=='free' && !queue.length) {unlock();panel='dashboard';render();throw new Error('Importa una clase con tarjetas antes de empezar.');}
-      const goal=activeGoal();
-      s=T.create({id:uid(),deviceId,goalId:goal?.id || null,queue});s.mode=mode;s.materialId=materialId;s.activity=mode==='free'?'free-study':'cards';
-      state().sessions.push(s);activeId=s.id;
-    }
-    s.status='running';lastTick=lastInteraction=Date.now();qualifiedBefore=(R.summarizeDays(state().sessions)[R.dayKey()] || 0)>=MIN;
-    panel='study';persist();render();window.scrollTo({top:0,behavior:'instant'});
+    activeId = s.id;
+    s.status = 'running'; lastTick = lastInteraction = Date.now();
+    qualifiedBefore = todaySeconds() >= MIN_S;
+    touch();
+    return true;
   }
-  function next(s) {s.index++;s.revealed=false;s.checked=false;s.draftAnswer='';s.correct=null;persist();render();}
-  function reviewExercise(result,advanceItem=true) {
-    const s=current(),item=s.queue[s.index];
-    const id=item.id+':review';
-    if(!state().reviews.some(r=>r.id===id))state().reviews.push({id,sessionId:s.id,exerciseId:item.contentId,at:new Date().toISOString(),answer:s.draftAnswer || '',result});
-    if(advanceItem)next(s);
+  function pause() {
+    const s = current();
+    if (s && ownsLock && s.status === 'running') { advance(); s.status = 'paused'; touch(); }
   }
-  function download(name,value) {
-    const url=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:'application/json'}));
-    const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  function resumeIfPaused() {
+    const s = current();
+    if (s && ownsLock && s.status === 'paused' && s.mode !== 'free') { s.status = 'running'; lastTick = Date.now(); touch(); }
   }
-  async function action(action,id) {
-    const s=current();lastInteraction=Date.now();message('');
-    if (['dashboard','materials','modes'].includes(action)) {pause();panel='dashboard';render();window.scrollTo({top:0,behavior:'instant'});return;}
-    if (action==='goal-manager') {pause();if(typeof openPremios==='function')openPremios();return;}
-    if (action==='start') return start('cards');
-    if (action==='free') return start('free');
-    if (action==='mode') return start(id==='free'?'free':'cards');
-    if (action==='material') return start('cards',id);
-    if (action==='resume') return start();
-    if (action==='pause') {pause();render();return;}
-    if (action==='finish') {
-      if (!(await lock())) throw new Error('Termina la sesión desde la otra pestaña.');
-      if (s) {advance();T.finish(state(),s.id);persist();activeId=null;}unlock();panel='dashboard';render();return;
-    }
-    if (action==='edit-goal') {editingGoalId=id;deletingGoalId=null;render();return;}
-    if (action==='cancel-goal-edit') {editingGoalId=null;render();return;}
-    if (action==='delete-goal') {deletingGoalId=id;editingGoalId=null;render();return;}
-    if (action==='cancel-delete-goal') {deletingGoalId=null;render();return;}
-    if (action==='confirm-delete-goal') {
-      const goal=state().goals.find(item=>item.id===id&&!item.deletedAt);
-      if (!goal)return;
-      if(sharedGoalSessionActive(goal.id))throw new Error('Termina primero la sesión que está aportando a este objetivo.');
-      const now=new Date().toISOString();goal.deletedAt=now;goal.archivedAt=goal.archivedAt||now;goal.updatedAt=now;
-      editingGoalId=deletingGoalId=null;persist();render();return;
-    }
-    if (action==='archive') {
-      const goal=activeGoal();if(goal&&sharedGoalSessionActive(goal.id))throw new Error('Termina la sesión antes de archivar.');
-      if (goal && R.goalProgress(goal,entries(),state().sessions).complete) {goal.archivedAt=new Date().toISOString();persist();render();}return;
-    }
-    if (action==='example') return download('german-study-pack.v1.json',I.EXAMPLE);
-    if (action==='export-ledger') return download('deutsch-historial.json',{goals:state().goals,sessions:state().sessions,ledger:entries()});
-    if (action==='copy-prompt') {try {await navigator.clipboard.writeText(I.AI_PROMPT);message('Prompt copiado. Adjunta tu PDF junto con él.');} catch {document.getElementById('germanPrompt')?.select();message('Seleccionado: copia el prompt con el menú de tu dispositivo.');}return;}
-    if (action==='retry') {persist();message('Guardado correctamente.');return;}
-    if (!s || s.status!=='running' || !ownsLock) throw new Error('Pulsa Continuar antes de responder.');
-    if (action==='more') {
-      const items=S.queue(state(),{mode:s.mode==='mixed'?'mixed':'cards',materialId:s.materialId});
-      const offset=s.queue.length;s.queue.push(...items.map((item,i)=>({...item,contentId:item.id,id:s.id+':item:'+(offset+i)})));
-      s.index=offset;s.revealed=false;s.checked=false;s.draftAnswer='';persist();render();return;
-    }
-    if (action==='reveal') {s.revealed=true;persist();render();return;}
-    if (action==='grade' && s.revealed) {
-      state().reviews.push({id:uid(),sessionId:s.id,cardId:s.queue[s.index].contentId,at:new Date().toISOString(),grade:id});next(s);return;
-    }
-    if (action==='check') {
-      s.draftAnswer=document.getElementById('germanAnswer').value;
-      if (!s.draftAnswer.trim()) throw new Error('Escribe tu respuesta antes de comprobar.');
-      const item=s.queue[s.index], exercise=state().materials.find(m=>m.id===item.materialId).exercises.find(e=>e.id===item.contentId);
-      s.checked=true;s.correct=S.correct(exercise,s.draftAnswer);
-      if(exercise.type!=='free_write')reviewExercise(s.correct?'correct':'incorrect',false);
-      persist();render();return;
-    }
-    if (action==='next-exercise' && s.checked) return reviewExercise(s.correct?'correct':'incorrect');
-    if (action==='self-grade' && s.checked) return reviewExercise(id);
+  function finishSession() {
+    const s = current();
+    if (s && ownsLock) { advance(); T.finish(study(), s.id); touch(); }
+    activeId = null; unlock();
+    flush();
   }
-  async function guarded(fn) {if(busy)return;busy=true;try {await fn();}catch(e){message(e.message);}finally{busy=false;}}
-  function init() {
-    const view=document.getElementById('view-deutsch');if(!view)return;
-    const pending=state().sessions.filter(s=>s.deviceId===deviceId && !s.endedAt).sort((a,b)=>b.startedAt.localeCompare(a.startedAt));
-    activeId=pending[0]?.id || null;
-    // Recovery never restarts elapsed time; only the checkpoint is counted.
-    // Do not mutate a persisted run until this tab owns the lock; another tab may own it.
-    view.innerHTML=`<header class="german-header"><div><span class="german-eyebrow">DEUTSCH</span><h1>Alemán</h1></div><button data-action="home" aria-label="Volver a Hoy">← Hoy</button></header><p class="german-note">Tarjetas, repaso espaciado y estudio libre · hucha virtual</p><div id="germanError" role="status" hidden></div><button class="german-retry" data-action="retry">Reintentar guardado</button><div id="germanContent"></div>`;
-    view.addEventListener('click',e=> {
-      const button=e.target.closest('[data-action]');if(!button)return;
-      if(button.dataset.action==='home'){showView('session');return;}
-      guarded(()=>action(button.dataset.action,button.dataset.id));
-    });
-    view.addEventListener('submit',e=> {
-      if(e.target.id!=='germanGoalForm')return;e.preventDefault();
-      guarded(()=> {
-        const data=new FormData(e.target),amount=Number(data.get('amount')),name=String(data.get('name')).trim();
-        if(!name || !Number.isFinite(amount) || amount<.01 || amount>1e8)throw new Error('Introduce un nombre y un importe válido.');
-        const goalId=e.target.dataset.goalId,rounded=Math.round(amount*100)/100,now=new Date().toISOString();
-        if(goalId) {
-          const goal=state().goals.find(item=>item.id===goalId&&!item.deletedAt);
-          if(!goal)throw new Error('Ese objetivo ya no está disponible.');
-          goal.name=name;goal.amount=rounded;goal.updatedAt=now;editingGoalId=null;
-        } else {
-          if(activeGoal())throw new Error('Ya hay un objetivo activo.');
-          state().goals.push({id:uid(),name,amount:rounded,createdAt:now,rewardPolicy:JSON.parse(JSON.stringify(R.policyForDay(state().sessions,R.dayKey())))});
-        }
-        persist();render();
-      });
-    });
-    view.addEventListener('change',e=> {
-      if(e.target.id!=='germanImportFile' || !e.target.files[0])return;
-      const file=e.target.files[0];guarded(async()=> {
-        if(file.size>I.MAX_BYTES)throw new Error('El archivo supera 2 MB.');
-        const pack=await I.parse(await file.text(),file.name);
-        const added=I.insert(state(),pack);if(added)persist();render();message(added?'Material importado: '+pack.metadata.title:'Este paquete ya estaba importado.');
-      });
-    });
-    view.addEventListener('input',e=> {
-      lastInteraction=Date.now();
-      if(e.target.id==='germanAnswer' && current())current().draftAnswer=e.target.value;
-      const form=e.target.closest('#germanGoalForm');
-      if(form?.dataset.goalId){
-        const goal=state().goals.find(g=>g.id===form.dataset.goalId),preview=form.querySelector('#germanGoalEquivalence');
-        if(goal && preview)preview.innerHTML=goalEquivalence(goal,Number(form.elements.amount.value),form.elements.name.value.trim());
+  // Tras recargar, la sesión en pausa aún no es de esta pestaña: se toma antes de cerrarla.
+  async function finishFromView() {
+    const s = current();
+    if (s && !ownsLock && !(await lock())) { message('Termina la sesión desde la otra pestaña.'); return; }
+    finishSession();
+  }
+
+  // ---------- Avisos ----------
+  function message(text) {
+    const el = $('germanError');
+    if (el) { el.textContent = text || ''; el.hidden = !text; }
+    if (text && reviewOpen()) toast(text);
+  }
+  let toastTimer = null;
+  function toast(text) {
+    let el = $('dkToast');
+    if (!el) { el = doc.createElement('div'); el.id = 'dkToast'; el.className = 'dk-toast'; el.setAttribute('role', 'status'); doc.body.appendChild(el); }
+    el.textContent = text; el.classList.add('is-on');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('is-on'), 2600);
+  }
+
+  // ---------- Voz (alemán del propio aparato) ----------
+  let voice = null;
+  function pickVoice() {
+    const synth = root.speechSynthesis;
+    if (!synth) return null;
+    const list = synth.getVoices() || [];
+    voice = list.find(v => /^de[-_]DE/i.test(v.lang) && /premium|enhanced|anna|helena|petra|markus/i.test(v.name)) || list.find(v => /^de[-_]DE/i.test(v.lang)) || list.find(v => /^de/i.test(v.lang)) || null;
+    return voice;
+  }
+  function speak(text) {
+    const synth = root.speechSynthesis;
+    if (!synth || !text) return;
+    try {
+      synth.cancel();
+      const u = new root.SpeechSynthesisUtterance(String(text).replace(/\[…\]|\[[^\]]*\]/g, '…'));
+      u.lang = 'de-DE'; u.rate = 0.95;
+      const v = voice || pickVoice();
+      if (v) u.voice = v;
+      synth.speak(u);
+    } catch (e) {}
+  }
+  if (root.speechSynthesis) try { root.speechSynthesis.addEventListener('voiceschanged', pickVoice); } catch (e) {}
+
+  // ---------- Repaso ----------
+  let rv = null;
+  const reviewOpen = () => !!(rv && rv.open);
+  function sizeClass(text) {
+    const n = String(text || '').length;
+    return n <= 18 ? 'is-xl' : n <= 60 ? 'is-l' : n <= 180 ? 'is-m' : 'is-s';
+  }
+  const speakerIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+  function partsHtml(parts) {
+    return parts.map(p => p.cloze ? '<span class="dk-cloze' + (p.hidden ? ' is-gap' : '') + '">' + multiline(p.text) + '</span>' : multiline(p.text)).join('');
+  }
+  function cardTexts(card, revealed) {
+    if (card.kind === 'cloze') {
+      return {
+        q: partsHtml(K.clozeParts(card.front, card.ord, revealed)),
+        qText: K.plainCloze(card.front, card.ord, revealed),
+        a: card.back ? multiline(card.back) : '', aText: card.back || '',
+      };
+    }
+    return { q: multiline(card.front), qText: card.front, a: multiline(card.back), aText: card.back };
+  }
+
+  function ensureReviewDom() {
+    let el = $('dkReview');
+    if (el) return el;
+    el = doc.createElement('div');
+    el.id = 'dkReview'; el.className = 'dk-review'; el.hidden = true;
+    el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Repaso de alemán');
+    el.setAttribute('data-no-view-swipe', '');
+    el.innerHTML =
+      '<header class="dk-rv-top">' +
+        '<button type="button" class="dk-rv-icon" data-dk="close" aria-label="Cerrar el repaso">✕</button>' +
+        '<div class="dk-rv-title"><b id="dkRvDeck"></b><span class="dk-counts" id="dkRvCounts" aria-label="Pendientes"></span></div>' +
+        '<button type="button" class="dk-rv-icon" data-dk="undo" id="dkRvUndo" aria-label="Deshacer la última respuesta" title="Deshacer (Z)" disabled>↶</button>' +
+        '<button type="button" class="dk-rv-icon" data-dk="edit-current" aria-label="Editar esta tarjeta" title="Editar (E)">✎</button>' +
+      '</header>' +
+      '<div class="dk-rv-progress" aria-hidden="true"><i id="dkRvBar"></i></div>' +
+      '<main class="dk-rv-stage" id="dkRvStage"></main>' +
+      '<footer class="dk-rv-foot" id="dkRvFoot"></footer>';
+    doc.body.appendChild(el);
+    el.addEventListener('click', onReviewClick);
+    return el;
+  }
+
+  async function openReview(deckKey) {
+    const m = getModel();
+    if (!m.all.length) { root.showView?.('deutsch'); openImport(); return; }
+    const ids = deckSet(deckKey, m);
+    const row = deckKey ? deckRows(m).find(r => r.path === deckKey || (r.deck && r.deck.id === deckKey)) : null;
+    rv = { open: true, deckIds: ids, title: row ? row.label : 'Alemán', shownNew: 0, shownReview: 0, done: 0, again: 0, undo: [], card: null, revealed: false, shownAt: 0, timing: true, last: null };
+    const el = ensureReviewDom();
+    el.hidden = false;
+    doc.documentElement.classList.add('dk-review-open');
+    $('dkRvDeck').textContent = rv.title;
+    showNext();
+    rv.timing = await ensureSession('cards');
+    if (!rv.timing) toast('El tiempo de esta sesión se cuenta en la otra pestaña.');
+  }
+
+  function closeReview() {
+    if (!rv) return;
+    rv.open = false;
+    const el = $('dkReview');
+    if (el) el.hidden = true;
+    doc.documentElement.classList.remove('dk-review-open');
+    try { root.speechSynthesis && root.speechSynthesis.cancel(); } catch (e) {}
+    const s = current();
+    if (s && s.mode !== 'free') finishSession(); else flush();
+    rv = null;
+    paint();
+    refreshEntryPoints();
+  }
+
+  function showNext() {
+    const m = getModel();
+    const r = countsFor(m, rv.deckIds, { shownNew: rv.shownNew, shownReview: rv.shownReview, skip: rv.last });
+    rv.counts = r.counts; rv.nextLearnAt = r.nextLearnAt;
+    rv.card = r.card; rv.revealed = false; rv.shownAt = Date.now();
+    paintReview();
+    if (rv.card && store().settings.autoSpeak === 'front') speak(cardTexts(rv.card, false).qText);
+  }
+
+  function countsHtml(c, card, m) {
+    const st = card && m.states.get(card.id);
+    const which = !st ? '' : st.phase === 'new' ? 'n' : st.phase === 'review' ? 'r' : 'l';
+    return '<span class="n' + (which === 'n' ? ' is-cur' : '') + '" title="Nuevas">' + c.new + '</span>' +
+      '<span class="l' + (which === 'l' ? ' is-cur' : '') + '" title="Aprendiendo">' + c.learn + '</span>' +
+      '<span class="r' + (which === 'r' ? ' is-cur' : '') + '" title="Repasos">' + c.review + '</span>';
+  }
+
+  function paintReview() {
+    if (!rv) return;
+    const m = getModel();
+    const stage = $('dkRvStage'), foot = $('dkRvFoot');
+    $('dkRvCounts').innerHTML = countsHtml(rv.counts, rv.card, m);
+    $('dkRvUndo').disabled = !rv.undo.length;
+    const left = dueTotal(rv.counts);
+    $('dkRvBar').style.width = (rv.done + left ? Math.round(rv.done / (rv.done + left) * 100) : 100) + '%';
+    if (!rv.card) { paintDone(m, stage, foot); return; }
+    const card = rv.card, t = cardTexts(card, rv.revealed);
+    const deck = m.decks.get(card.deckId);
+    const hint = !rv.revealed && card.hint ? '<details class="dk-hint"><summary>Pista</summary><p>' + multiline(card.hint) + '</p></details>' : '';
+    const back = rv.revealed && card.kind !== 'cloze'
+      ? '<hr class="dk-sep"><div class="dk-a ' + sizeClass(card.back) + '" id="dkAnswer">' + t.a +
+        ' <button type="button" class="dk-speak" data-dk="speak-a" aria-label="Escuchar el reverso">' + speakerIcon + '</button></div>'
+      : (rv.revealed && card.kind === 'cloze' && t.a ? '<hr class="dk-sep"><div class="dk-a is-m" id="dkAnswer">' + t.a + '</div>' : '');
+    const extra = rv.revealed && card.extra ? '<div class="dk-extra">' + multiline(card.extra) + '</div>' : '';
+    stage.innerHTML =
+      '<article class="dk-flash' + (rv.revealed ? ' is-revealed' : '') + (card.kind === 'cloze' ? ' is-cloze' : '') + '"' + (rv.revealed ? '' : ' data-dk="reveal" role="button" tabindex="0" aria-label="Mostrar la respuesta"') + '>' +
+        (deck && rv.deckIds && rv.deckIds.size === 1 ? '' : '<span class="dk-flash-deck">' + esc(deck ? deck.name.split('::').pop() : '') + '</span>') +
+        '<div class="dk-q ' + sizeClass(t.qText) + '">' + t.q +
+          ' <button type="button" class="dk-speak" data-dk="speak-q" aria-label="Escuchar">' + speakerIcon + '</button></div>' +
+        hint + back + extra +
+      '</article>';
+    if (!rv.revealed) {
+      foot.innerHTML = '<button type="button" class="dk-show" data-dk="reveal">Mostrar respuesta <kbd>Espacio</kbd></button>';
+    } else {
+      const p = K.preview(m.states.get(card.id), Date.now(), m.cfg);
+      foot.innerHTML = '<div class="dk-grades" role="group" aria-label="¿Qué tal la recordabas?">' + K.GRADES.map((g, i) =>
+        '<button type="button" class="dk-g dk-g' + (i + 1) + '" data-dk="grade" data-g="' + (i + 1) + '"><span class="dk-g-ivl">' + K.formatInterval(p[g]) + '</span><b>' + GRADE_LABELS[i] + '</b><kbd>' + (i + 1) + '</kbd></button>').join('') + '</div>';
+    }
+  }
+
+  function paintDone(m, stage, foot) {
+    const today = K.todayCounts(m.history, Date.now(), m.cfg);
+    const pct = rv.done ? Math.round((rv.done - rv.again) / rv.done * 100) : 0;
+    const waitMin = rv.nextLearnAt ? Math.max(1, Math.round((rv.nextLearnAt - Date.now()) / 60000)) : 0;
+    const scope = rv.deckIds ? m.active.filter(c => rv.deckIds.has(c.deckId)) : m.active;
+    const moreNew = scope.filter(c => (m.states.get(c.id) || {}).phase === 'new').length;
+    stage.innerHTML = '<section class="dk-done">' +
+      '<div class="dk-done-mark" aria-hidden="true">✓</div>' +
+      '<h2>' + (rv.done ? '¡Hecho por ahora!' : 'Nada pendiente') + '</h2>' +
+      '<p>' + (rv.done ? plural(rv.done, 'tarjeta', 'tarjetas') + ' en esta sesión · ' + pct + ' % a la primera' : 'Has repasado todo lo que tocaba.') + '</p>' +
+      '<p class="dk-muted">Hoy: ' + plural(today.total, 'respuesta', 'respuestas') + ' · ' + Math.round(todaySeconds() / 60) + ' min de alemán</p>' +
+      (waitMin ? '<p class="dk-wait">Te quedan tarjetas en aprendizaje: vuelve en ' + plural(waitMin, 'minuto', 'minutos') + '.</p>' : '') +
+      '</section>';
+    foot.innerHTML = '<div class="dk-done-actions">' +
+      (moreNew ? '<button type="button" data-dk="more-new">Aprender 10 nuevas más</button>' : '') +
+      '<button type="button" class="dk-primary" data-dk="close">Terminar</button></div>';
+  }
+
+  function reveal() {
+    if (!rv || !rv.card || rv.revealed) return;
+    rv.revealed = true;
+    paintReview();
+    if (store().settings.autoSpeak === 'back') speak(cardTexts(rv.card, true).aText || cardTexts(rv.card, true).qText);
+  }
+
+  function grade(g) {
+    if (!rv || !rv.card || !rv.revealed) return;
+    const m = getModel(), s = store(), now = Date.now();
+    const card = rv.card, before = m.states.get(card.id);
+    const review = { id: shortId('r'), c: card.id, t: now, g };
+    const think = now - rv.shownAt;
+    if (think > 0) review.d = Math.min(120000, think);
+    s.reviews.push(review);
+    const after = K.answer(before, g, now, m.cfg);
+    m.states.set(card.id, after);
+    m.history.push({ id: review.id, c: card.id, t: now, g, d: review.d || 0, from: before.phase, ivl: after.ivl });
+    m.sig = [s.cards.length, s.reviews.length, s.decks.length, s.settings.updatedAt || '', m.day].join('|');
+    rv.undo.push({ review, before, wasNew: before.phase === 'new', wasReview: before.phase === 'review', again: g === 1 });
+    if (rv.undo.length > 50) rv.undo.shift();
+    if (before.phase === 'new') rv.shownNew++; else if (before.phase === 'review') rv.shownReview++;
+    rv.done++; if (g === 1) rv.again++;
+    rv.last = card.id;
+    resumeIfPaused();
+    showNext();
+    touch();
+  }
+
+  function undo() {
+    if (!rv || !rv.undo.length) return;
+    const m = getModel(), s = store();
+    const step = rv.undo.pop();
+    s.reviews.push({ id: shortId('u'), u: step.review.id, t: Date.now() });
+    m.states.set(step.review.c, step.before);
+    const i = m.history.findIndex(h => h.id === step.review.id);
+    if (i >= 0) m.history.splice(i, 1);
+    m.sig = [s.cards.length, s.reviews.length, s.decks.length, s.settings.updatedAt || '', m.day].join('|');
+    if (step.wasNew) rv.shownNew--; else if (step.wasReview) rv.shownReview--;
+    rv.done--; if (step.again) rv.again--;
+    const card = m.all.find(c => c.id === step.review.c);
+    const r = countsFor(m, rv.deckIds, { shownNew: rv.shownNew, shownReview: rv.shownReview });
+    rv.counts = r.counts; rv.nextLearnAt = r.nextLearnAt;
+    rv.card = card || r.card; rv.revealed = false; rv.shownAt = Date.now(); rv.last = null;
+    paintReview();
+    touch();
+  }
+
+  function onReviewClick(e) {
+    const b = e.target.closest('[data-dk]');
+    if (!b) return;
+    lastInteraction = Date.now();
+    const act = b.dataset.dk;
+    if (act === 'close') return closeReview();
+    if (act === 'reveal') { if (e.target.closest('.dk-speak, .dk-hint')) return; return reveal(); }
+    if (act === 'grade') return grade(Number(b.dataset.g));
+    if (act === 'undo') return undo();
+    if (act === 'speak-q') { e.stopPropagation(); return speak(cardTexts(rv.card, rv.revealed).qText); }
+    if (act === 'speak-a') { e.stopPropagation(); return speak(cardTexts(rv.card, true).aText); }
+    if (act === 'edit-current') { if (rv.card) openCardSheet(rv.card.id); return; }
+    if (act === 'more-new') {
+      const s = store(), day = K.dayKey(Date.now());
+      const prev = s.settings.extraNew && s.settings.extraNew.day === day ? Number(s.settings.extraNew.n) || 0 : 0;
+      s.settings.extraNew = { day, n: prev + 10 };
+      s.settings.updatedAt = new Date().toISOString();
+      invalidate(); touch(); showNext();
+    }
+  }
+
+  function onKey(e) {
+    if (!reviewOpen() || sheetOpen()) return;
+    if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+    if (e.metaKey || e.altKey) return;
+    const k = e.key;
+    lastInteraction = Date.now();
+    if ((k === 'z' || k === 'Z') && (e.ctrlKey || !e.shiftKey)) { e.preventDefault(); undo(); return; }
+    if (e.ctrlKey) return;
+    if (k === 'Escape') { e.preventDefault(); closeReview(); return; }
+    if (!rv.card) { if (k === 'Enter' || k === ' ') { e.preventDefault(); closeReview(); } return; }
+    if (k === ' ' || k === 'Enter') { e.preventDefault(); if (!rv.revealed) reveal(); else grade(3); return; }
+    if (rv.revealed && /^[1-4]$/.test(k)) { e.preventDefault(); grade(Number(k)); return; }
+    if (k === 'e' || k === 'E') { e.preventDefault(); openCardSheet(rv.card.id); return; }
+    if (k === 'r' || k === 'R') { e.preventDefault(); speak(cardTexts(rv.card, rv.revealed).qText); }
+  }
+
+  // ---------- Hojas (añadir, importar, buscar, estadísticas, ajustes) ----------
+  const sheetOpen = () => { const el = $('dkSheet'); return !!(el && !el.hidden); };
+  function openSheet(title, html, cls = '') {
+    let el = $('dkSheet');
+    if (!el) {
+      el = doc.createElement('div');
+      el.id = 'dkSheet'; el.className = 'dk-sheet-overlay'; el.hidden = true;
+      el.setAttribute('data-no-view-swipe', '');
+      el.innerHTML = '<section class="dk-sheet" role="dialog" aria-modal="true" aria-labelledby="dkSheetTitle"><header class="dk-sheet-head"><h2 id="dkSheetTitle"></h2><button type="button" class="dk-rv-icon" data-dk="sheet-close" aria-label="Cerrar">✕</button></header><div class="dk-sheet-body" id="dkSheetBody"></div></section>';
+      doc.body.appendChild(el);
+      el.addEventListener('click', onSheetClick);
+      el.addEventListener('submit', onSheetSubmit);
+      el.addEventListener('input', onSheetInput);
+      el.addEventListener('change', onSheetChange);
+      el.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); closeSheet(); } });
+      el.addEventListener('dragover', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { e.preventDefault(); el.classList.add('is-drop'); } });
+      el.addEventListener('dragleave', () => el.classList.remove('is-drop'));
+      el.addEventListener('drop', e => { el.classList.remove('is-drop'); const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) { e.preventDefault(); if (!$('dkImportFile')) openImport(); readImportFile(f); } });
+    }
+    el.querySelector('.dk-sheet').className = 'dk-sheet ' + cls;
+    $('dkSheetTitle').textContent = title;
+    $('dkSheetBody').innerHTML = html;
+    el.hidden = false;
+    doc.documentElement.classList.add('dk-sheet-open');
+    const first = el.querySelector('[autofocus]');
+    if (first && !matchMedia('(pointer: coarse)').matches) setTimeout(() => first.focus(), 30);
+    return el;
+  }
+  function closeSheet() {
+    const el = $('dkSheet');
+    if (el) el.hidden = true;
+    doc.documentElement.classList.remove('dk-sheet-open');
+    pendingImport = null;
+    if (reviewOpen()) paintReview(); else paint();
+  }
+
+  function deckOptions(selected) {
+    const m = getModel();
+    const decks = [...m.decks.values()].sort((a, b) => a.name.localeCompare(b.name, 'de'));
+    return decks.map(d => '<option value="' + esc(d.id) + '"' + (d.id === selected ? ' selected' : '') + '>' + esc(d.name.replace(/::/g, ' › ')) + '</option>').join('') +
+      '<option value="__new">＋ Mazo nuevo…</option>';
+  }
+  let lastDeckForAdd = '';
+  function openCardSheet(cardId) {
+    const s = store();
+    const card = cardId ? s.cards.find(c => c.id === cardId) : null;
+    const m = getModel();
+    let deckId = card ? card.deckId : (lastDeckForAdd && m.decks.has(lastDeckForAdd) ? lastDeckForAdd : ([...m.decks.keys()][0] || ''));
+    const noDecks = !m.decks.size;
+    openSheet(card ? 'Editar tarjeta' : 'Nueva tarjeta',
+      '<form id="dkCardForm" class="dk-form"' + (card ? ' data-id="' + esc(card.id) + '"' : '') + '>' +
+        '<label>Mazo<select name="deck"' + (noDecks ? ' hidden' : '') + '>' + deckOptions(deckId) + '</select></label>' +
+        '<input name="newDeck" class="dk-input" placeholder="Nombre del mazo nuevo" maxlength="120"' + (noDecks ? ' value="Alemán"' : ' hidden') + '>' +
+        '<label>' + (card && card.kind === 'cloze' ? 'Texto con huecos {{c1::…}}' : 'Anverso') + '<textarea name="front" rows="2" required autofocus>' + esc(card ? card.front : '') + '</textarea></label>' +
+        '<label>' + (card && card.kind === 'cloze' ? 'Extra (opcional)' : 'Reverso') + '<textarea name="back" rows="2"' + (card && card.kind === 'cloze' ? '' : ' required') + '>' + esc(card ? card.back : '') + '</textarea></label>' +
+        '<details class="dk-more"' + (card && (card.extra || card.hint) ? ' open' : '') + '><summary>Notas y pista</summary>' +
+          '<label>Notas (salen al dar la vuelta)<textarea name="extra" rows="2">' + esc(card ? card.extra || '' : '') + '</textarea></label>' +
+          '<label>Pista<input name="hint" class="dk-input" value="' + esc(card ? card.hint || '' : '') + '"></label></details>' +
+        (card ? '' : '<label class="dk-check"><input type="checkbox" name="reverse"> Crear también la tarjeta al revés</label>') +
+        '<div class="dk-sheet-actions">' +
+          (card ? '<button type="button" data-dk="card-suspend" data-id="' + esc(card.id) + '">' + (card.suspended ? 'Reactivar' : 'Suspender') + '</button>' +
+            '<button type="button" class="dk-danger" data-dk="card-delete" data-id="' + esc(card.id) + '">Borrar</button>' : '') +
+          '<span class="dk-grow"></span>' +
+          '<button type="submit" class="dk-primary">' + (card ? 'Guardar' : 'Añadir') + '</button>' +
+        '</div>' +
+        (card ? '' : '<p class="dk-muted dk-small">Se queda abierta para añadir la siguiente.</p>') +
+      '</form>');
+  }
+
+  function saveCardForm(form) {
+    const s = store(), data = new FormData(form), now = Date.now();
+    const front = String(data.get('front') || '').trim(), back = String(data.get('back') || '').trim();
+    const id = form.dataset.id, existing = id ? s.cards.find(c => c.id === id) : null;
+    if (!front || (!back && !(existing && existing.kind === 'cloze'))) { message('Escribe el anverso y el reverso.'); return; }
+    let deckId = String(data.get('deck') || '');
+    const newDeck = String(data.get('newDeck') || '').trim();
+    if (deckId === '__new' || !deckId || !form.elements.deck || form.elements.deck.hidden) {
+      if (!newDeck) { message('Ponle nombre al mazo nuevo.'); return; }
+      deckId = K.deckIdFor(newDeck);
+      const known = s.decks.find(d => d.id === deckId);
+      if (!known) s.decks.push({ id: deckId, name: newDeck, createdAt: now });
+      else if (known.deletedAt) { delete known.deletedAt; known.updatedAt = now; }
+    }
+    const extra = String(data.get('extra') || '').trim(), hint = String(data.get('hint') || '').trim();
+    if (existing) {
+      Object.assign(existing, { front, back, deckId, updatedAt: now });
+      if (extra) existing.extra = extra; else delete existing.extra;
+      if (hint) existing.hint = hint; else delete existing.hint;
+      invalidate(); touch(); flush();
+      if (reviewOpen() && rv.card && rv.card.id === existing.id) rv.card = existing;
+      closeSheet();
+      toast('Tarjeta guardada');
+      return;
+    }
+    const make = (f, b) => { const c = { id: shortId('k'), deckId, front: f, back: b, createdAt: now }; if (extra) c.extra = extra; if (hint) c.hint = hint; const nums = K.clozeNumbers(f); return nums.length ? nums.map(ord => Object.assign({}, c, { id: shortId('k'), kind: 'cloze', ord })) : [c]; };
+    const added = make(front, back);
+    if (data.get('reverse') && !K.clozeNumbers(front).length) added.push(...make(back, front));
+    s.cards.push(...added);
+    lastDeckForAdd = deckId;
+    invalidate(); touch();
+    toast(added.length === 1 ? 'Tarjeta añadida' : plural(added.length, 'tarjeta añadida', 'tarjetas añadidas'));
+    openCardSheet(null);
+    paint();
+  }
+
+  // Importar
+  let pendingImport = null;
+  function openImport() {
+    openSheet('Importar tarjetas',
+      '<label class="dk-drop" id="dkDrop"><input type="file" id="dkImportFile" aria-label="Elegir archivo de tarjetas">' +
+        '<b>Elegir archivo</b><small>Mazo de Anki (.apkg), texto o CSV (Anki, Quizlet, Excel) o clase en JSON. En el ordenador también puedes soltarlo aquí.</small></label>' +
+      '<div class="dk-or"><span>o pega tus tarjetas</span></div>' +
+      '<textarea id="dkPaste" class="dk-paste" rows="5" placeholder="der Hund - el perro&#10;die Katze - el gato&#10;laufen; correr"></textarea>' +
+      '<div class="dk-row"><input id="dkPasteDeck" class="dk-input" placeholder="Mazo (p. ej. Vocabulario B1)" maxlength="120">' +
+        '<button type="button" data-dk="paste-preview">Revisar</button></div>' +
+      '<label class="dk-check"><input type="checkbox" id="dkReverse"> Crear también las tarjetas al revés</label>' +
+      '<div id="dkImportPreview" class="dk-import-preview" aria-live="polite"></div>' +
+      '<details class="dk-more"><summary>Convertir los apuntes de una clase con la IA</summary>' +
+        '<p class="dk-muted dk-small">Copia este texto, pégalo en Claude junto con el PDF o la foto de la clase y luego importa el archivo que te devuelva.</p>' +
+        '<button type="button" data-dk="copy-prompt">Copiar instrucciones para la IA</button></details>', 'dk-sheet-import');
+  }
+  async function readImportFile(file) {
+    const out = $('dkImportPreview');
+    if (!file) return;
+    if (file.size > 250 * 1024 * 1024) { message('El archivo es demasiado grande (más de 250 MB).'); return; }
+    if (out) out.innerHTML = '<p class="dk-muted">Leyendo ' + esc(file.name) + '…</p>';
+    try {
+      let parsed;
+      if (/\.(apkg|colpkg)$/i.test(file.name)) {
+        if (out) out.innerHTML = '<p class="dk-muted">Abriendo el mazo de Anki…</p>';
+        parsed = await root.DeutschAnki.parseFile(await file.arrayBuffer());
+      } else {
+        if (file.size > 20 * 1024 * 1024) throw new Error('Un archivo de texto tan grande no parece de tarjetas.');
+        parsed = K.parseText(await file.text(), { filename: file.name });
       }
-    });
-    view.addEventListener('keydown',e=> {
-      const s=current();if(!s || panel!=='study' || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;
-      if((e.key===' ' || e.key==='Enter') && !s.revealed && s.mode!=='free'){e.preventDefault();guarded(()=>action('reveal'));return;}
-      if(s.revealed && /^[1-4]$/.test(e.key)){e.preventDefault();guarded(()=>action('grade',S.GRADES[Number(e.key)-1]));return;}
-      if(e.key.toLowerCase()==='p'){e.preventDefault();guarded(()=>action(s.status==='running'?'pause':'resume'));}
-    });
-    ['pointerdown','keydown'].forEach(type=>view.addEventListener(type,()=>{lastInteraction=Date.now();},{passive:true}));
-    window.addEventListener('app:viewchange',e=> {
-      if(e.detail.name==='deutsch') {if(current())panel='study';render();}
-      else {try {pause();}catch(err){message(err.message);}}
-    });
-    document.addEventListener('visibilitychange',()=> {if(document.hidden && current()?.mode!=='free')try {pause();}catch(e){message(e.message);}});
-    window.addEventListener('pagehide',()=>{try{pause();}catch{}unlock();});
-    window.addEventListener('storage',e=> {if(e.key==='alberto_piano_v2' && document.body.dataset.view==='deutsch' && !ownsLock)render();});
-    setInterval(()=> {try {advance();if(visible())updateMeter();}catch(e){message(e.message);}},1000);
-    render();
+      showImportPreview(parsed, file.name);
+    } catch (e) {
+      if (out) out.innerHTML = '<p class="dk-error">' + esc(e.message || String(e)) + '</p>';
+    }
   }
-  function openGoalManager() {
-    editingGoalId=deletingGoalId=null;
-    if(typeof openPremios==='function')openPremios();
+  function showImportPreview(parsed, label) {
+    const out = $('dkImportPreview');
+    if (!out) return;
+    const s = store();
+    const probe = { decks: s.decks.map(d => Object.assign({}, d)), cards: s.cards.map(c => ({ id: c.id })) };
+    const reverse = !!($('dkReverse') && $('dkReverse').checked);
+    const result = K.insert(probe, parsed, Date.now(), { reverse });
+    pendingImport = { parsed, reverse };
+    const total = parsed.decks.reduce((n, d) => n + d.cards.length, 0);
+    const sample = parsed.decks[0].cards.slice(0, 3).map(c => '<li><b>' + esc(c.kind === 'cloze' ? K.plainCloze(c.front, c.ord, false) : c.front) + '</b><span>' + esc(c.kind === 'cloze' ? K.plainCloze(c.front, c.ord, true) : c.back) + '</span></li>').join('');
+    const withProgress = parsed.decks.reduce((n, d) => n + d.cards.filter(c => c.seed).length, 0);
+    out.innerHTML = '<div class="dk-preview-card">' +
+      '<p><b>' + plural(result.added, 'tarjeta nueva', 'tarjetas nuevas') + '</b> en ' + plural(parsed.decks.length, 'mazo', 'mazos') +
+        (result.duplicates ? ' · ' + plural(result.duplicates, 'ya estaba', 'ya estaban') : '') + '</p>' +
+      '<p class="dk-muted dk-small">' + esc(parsed.decks.map(d => d.name.replace(/::/g, ' › ')).slice(0, 6).join(' · ')) + (parsed.decks.length > 6 ? ' …' : '') + '</p>' +
+      (withProgress ? '<p class="dk-muted dk-small">Se conserva tu progreso de Anki en ' + plural(withProgress, 'tarjeta', 'tarjetas') + '.</p>' : '') +
+      (parsed.media ? '<p class="dk-muted dk-small">Las imágenes y audios (' + parsed.media + ') no se importan: con 🔊 lo lee la voz alemana del aparato.</p>' : '') +
+      (parsed.skipped ? '<p class="dk-muted dk-small">' + plural(parsed.skipped, 'fila sin anverso o reverso se ha saltado', 'filas sin anverso o reverso se han saltado') + '.</p>' : '') +
+      (total > 5000 ? '<p class="dk-muted dk-small">Es un mazo grande: guardar tardará un poco más.</p>' : '') +
+      '<ul class="dk-sample">' + sample + '</ul>' +
+      '<div class="dk-sheet-actions"><button type="button" data-dk="import-cancel">Cancelar</button><span class="dk-grow"></span>' +
+      '<button type="button" class="dk-primary" data-dk="import-confirm"' + (result.added ? '' : ' disabled') + '>' + (result.added ? 'Importar ' + plural(result.added, 'tarjeta', 'tarjetas') : 'Nada nuevo que importar') + '</button></div></div>';
   }
-  root.GermanStudy={hasActiveSession:()=>Boolean(current()),open:()=>showView('deutsch'),openGoalManager,refreshMoney:()=>{if(panel==='dashboard'&&!editingGoalId&&!deletingGoalId)render();}};
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
+  function confirmImport() {
+    if (!pendingImport) return;
+    const s = store();
+    const result = K.insert(s, pendingImport.parsed, Date.now(), { reverse: pendingImport.reverse });
+    pendingImport = null;
+    invalidate(); touch();
+    if (!flush()) return;
+    closeSheet();
+    toast(result.added ? 'Importadas ' + plural(result.added, 'tarjeta', 'tarjetas') : 'No había tarjetas nuevas');
+    message('');
+    paint(); refreshEntryPoints();
+  }
+
+  // Buscar
+  function openBrowse(query = '') {
+    openSheet('Buscar tarjetas', '<input type="search" id="dkSearch" class="dk-input" placeholder="Palabra, traducción o mazo" value="' + esc(query) + '" autofocus>' +
+      '<div id="dkBrowseList" class="dk-browse"></div>', 'dk-sheet-tall');
+    paintBrowse(query);
+  }
+  function cardStatus(st, card) {
+    if (card.suspended) return 'Suspendida';
+    if (!st || st.phase === 'new') return 'Nueva';
+    if (st.phase !== 'review') return 'Aprendiendo';
+    const days = Math.round((st.due - Date.now()) / K.DAY);
+    return days <= 0 ? 'Para hoy' : 'En ' + plural(days, 'día', 'días');
+  }
+  function paintBrowse(query) {
+    const list = $('dkBrowseList');
+    if (!list) return;
+    const m = getModel();
+    const q = String(query || '').trim().toLocaleLowerCase('de');
+    const hits = [];
+    for (const c of m.all) {
+      if (q) {
+        const deck = m.decks.get(c.deckId);
+        const hay = (c.front + '\n' + c.back + '\n' + (c.extra || '') + '\n' + (deck ? deck.name : '')).toLocaleLowerCase('de');
+        if (!hay.includes(q)) continue;
+      }
+      hits.push(c);
+      if (hits.length >= 200) break;
+    }
+    list.innerHTML = '<p class="dk-muted dk-small">' + (hits.length >= 200 ? 'Las 200 primeras' : plural(hits.length, 'tarjeta', 'tarjetas')) + (q ? '' : ' · escribe para buscar') + '</p>' +
+      hits.map(c => {
+        const deck = m.decks.get(c.deckId);
+        return '<button type="button" class="dk-hit" data-dk="edit-card" data-id="' + esc(c.id) + '"><b>' + esc(c.kind === 'cloze' ? K.plainCloze(c.front, c.ord, false) : c.front) + '</b><span>' + esc(c.kind === 'cloze' ? K.plainCloze(c.front, c.ord, true) : c.back) + '</span><small>' + esc(deck ? deck.name.split('::').pop() : '') + ' · ' + cardStatus(m.states.get(c.id), c) + '</small></button>';
+      }).join('');
+  }
+
+  // Estadísticas
+  function openStats() {
+    const m = getModel(), now = Date.now(), cfg = m.cfg;
+    const today = K.todayCounts(m.history, now, cfg);
+    const start = K.dayStart(now, cfg);
+    const perDay = new Map();
+    let reviewAnswers = 0, reviewPass = 0;
+    for (const h of m.history) {
+      if (h.t < start - 29 * K.DAY) continue;
+      const key = K.dayKey(h.t, cfg);
+      perDay.set(key, (perDay.get(key) || 0) + 1);
+      if (h.from === 'review') { reviewAnswers++; if (h.g > 1) reviewPass++; }
+    }
+    const days30 = Array.from({ length: 30 }, (_, i) => { const t = K.addDays(start, i - 29, cfg); const key = K.dayKey(t + K.HOUR, cfg); return { key, n: perDay.get(key) || 0 }; });
+    const max30 = Math.max(1, ...days30.map(d => d.n));
+    const forecast = Array.from({ length: 7 }, () => 0);
+    let fresh = 0, learning = 0, young = 0, mature = 0, suspended = 0;
+    for (const c of m.all) {
+      const st = m.states.get(c.id);
+      if (c.suspended) { suspended++; continue; }
+      if (!st || st.phase === 'new') { fresh++; continue; }
+      if (st.phase !== 'review') { learning++; continue; }
+      if (st.ivl >= 21) mature++; else young++;
+      const d = Math.max(0, Math.floor((K.dayStart(st.due, cfg) - start) / K.DAY));
+      if (d < 7) forecast[d]++;
+    }
+    const maxF = Math.max(1, ...forecast);
+    const weekday = i => i === 0 ? 'Hoy' : i === 1 ? 'Mañ.' : new Date(K.addDays(start, i, cfg)).toLocaleDateString('es-ES', { weekday: 'short' }).replace('.', '');
+    const pct = (a, b) => b ? Math.round(a / b * 100) + ' %' : '—';
+    openSheet('Estadísticas',
+      '<div class="dk-stat-grid">' +
+        '<div><span>Hoy</span><b>' + today.total + '</b><small>respuestas</small></div>' +
+        '<div><span>Acierto hoy</span><b>' + pct(today.total - today.again, today.total) + '</b><small>a la primera</small></div>' +
+        '<div><span>Tiempo hoy</span><b>' + Math.round(todaySeconds() / 60) + ' min</b><small>con el taxímetro</small></div>' +
+        '<div><span>Retención</span><b>' + pct(reviewPass, reviewAnswers) + '</b><small>repasos, 30 días</small></div>' +
+      '</div>' +
+      '<h3 class="dk-h3">Próximos 7 días</h3><div class="dk-bars">' + forecast.map((n, i) => '<div class="dk-bar"><i style="height:' + Math.round(n / maxF * 100) + '%"></i><b>' + n + '</b><span>' + weekday(i) + '</span></div>').join('') + '</div>' +
+      '<h3 class="dk-h3">Últimos 30 días</h3><div class="dk-heat">' + days30.map(d => '<i title="' + d.key + ': ' + d.n + '" style="--v:' + (d.n ? 0.25 + 0.75 * d.n / max30 : 0) + '"></i>').join('') + '</div>' +
+      '<h3 class="dk-h3">Tus tarjetas</h3><div class="dk-split">' +
+        [['Nuevas', fresh, 'n'], ['Aprend.', learning, 'l'], ['Jóvenes', young, 'r'], ['Maduras', mature, 'm'], ['Suspendidas', suspended, 's']].map(([l, n, k]) => '<div class="dk-split-' + k + '"><b>' + n + '</b><span>' + l + '</span></div>').join('') +
+      '</div><p class="dk-muted dk-small">Maduras: se repasan cada 21 días o más.</p>');
+  }
+
+  // Ajustes
+  function openSettings() {
+    const s = store().settings, cfg = getModel().cfg;
+    const base = K.config(Object.assign({}, s, { extraNew: null }));
+    openSheet('Ajustes de alemán',
+      '<form id="dkSettingsForm" class="dk-form">' +
+        '<label>Tarjetas nuevas al día<input class="dk-input" type="number" name="newPerDay" min="0" max="9999" value="' + base.newPerDay + '"></label>' +
+        '<label>Repasos máximos al día<input class="dk-input" type="number" name="reviewsPerDay" min="0" max="9999" value="' + base.reviewsPerDay + '"></label>' +
+        '<label>Leer en voz alta al mostrar<select name="autoSpeak">' +
+          [['', 'No'], ['front', 'El anverso'], ['back', 'El reverso']].map(([v, l]) => '<option value="' + v + '"' + ((s.autoSpeak || '') === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></label>' +
+        (cfg.newPerDay !== base.newPerDay ? '<p class="dk-muted dk-small">Hoy: ' + cfg.newPerDay + ' nuevas (has pedido más).</p>' : '') +
+        '<div class="dk-sheet-actions"><button type="button" data-dk="export-all">Exportar todo (.txt para Anki)</button><span class="dk-grow"></span><button type="submit" class="dk-primary">Guardar</button></div>' +
+      '</form>' +
+      '<p class="dk-muted dk-small">Atajos en el ordenador: Espacio da la vuelta y marca «Bien», 1–4 valoran, Z deshace, E edita, R lee en voz alta, Esc cierra.</p>');
+  }
+
+  // Menú de un mazo
+  function openDeckMenu(deckId) {
+    const m = getModel(), d = m.decks.get(deckId);
+    if (!d) return;
+    const n = m.all.filter(c => c.deckId === deckId).length;
+    openSheet(d.name.replace(/::/g, ' › '),
+      '<form id="dkDeckForm" class="dk-form" data-id="' + esc(d.id) + '"><label>Nombre<input class="dk-input" name="name" value="' + esc(d.name) + '" maxlength="120" required></label>' +
+        '<p class="dk-muted dk-small">Usa «::» para meterlo dentro de otro mazo (por ejemplo «Alemán::Verbos»).</p>' +
+        '<div class="dk-sheet-actions"><button type="button" data-dk="deck-add" data-id="' + esc(d.id) + '">＋ Tarjeta</button><button type="button" data-dk="deck-export" data-id="' + esc(d.id) + '">Exportar</button>' +
+        '<button type="button" class="dk-danger" data-dk="deck-delete" data-id="' + esc(d.id) + '">Borrar mazo</button><span class="dk-grow"></span><button type="submit" class="dk-primary">Guardar</button></div>' +
+        '<p class="dk-muted dk-small">' + plural(n, 'tarjeta', 'tarjetas') + '.</p></form>');
+  }
+
+  function download(name, text, type = 'text/plain;charset=utf-8') {
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    const a = doc.createElement('a');
+    a.href = url; a.download = name; doc.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  }
+
+  function onSheetClick(e) {
+    const b = e.target.closest('[data-dk]');
+    if (e.target.id === 'dkSheet') { closeSheet(); return; }
+    if (!b) return;
+    const act = b.dataset.dk, id = b.dataset.id;
+    if (act === 'sheet-close' || act === 'import-cancel') { if (act === 'import-cancel') { pendingImport = null; const out = $('dkImportPreview'); if (out) out.innerHTML = ''; return; } return closeSheet(); }
+    if (act === 'paste-preview') {
+      const text = ($('dkPaste') || {}).value || '';
+      const out = $('dkImportPreview');
+      try { showImportPreview(K.parseText(text, { deckName: (($('dkPasteDeck') || {}).value || '').trim() || 'Mis tarjetas' }), 'pegado'); }
+      catch (err) { if (out) out.innerHTML = '<p class="dk-error">' + esc(err.message) + '</p>'; }
+      return;
+    }
+    if (act === 'import-confirm') return confirmImport();
+    if (act === 'copy-prompt') {
+      const text = I && I.AI_PROMPT ? I.AI_PROMPT : '';
+      (root.navigator.clipboard ? root.navigator.clipboard.writeText(text) : Promise.reject()).then(() => toast('Copiado. Pégalo en Claude junto con tu clase.'), () => { download('instrucciones-ia.txt', text); });
+      return;
+    }
+    if (act === 'edit-card') return openCardSheet(id);
+    if (act === 'card-suspend' || act === 'card-delete') {
+      const card = store().cards.find(c => c.id === id);
+      if (!card) return;
+      if (act === 'card-delete' && b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Sí, borrar'; return; }
+      if (act === 'card-suspend') { if (card.suspended) delete card.suspended; else card.suspended = true; }
+      else card.deletedAt = Date.now();
+      card.updatedAt = Date.now();
+      invalidate(); touch(); flush();
+      if (reviewOpen() && rv.card && rv.card.id === id) { closeSheet(); showNext(); }
+      else closeSheet();
+      toast(act === 'card-delete' ? 'Tarjeta borrada' : card.suspended ? 'Tarjeta suspendida' : 'Tarjeta reactivada');
+      return;
+    }
+    if (act === 'export-all') { download('aleman-tarjetas.txt', K.exportText(store())); return; }
+    if (act === 'deck-export') { const d = store().decks.find(x => x.id === id); download((d ? d.name.replace(/[^\wäöüÄÖÜß -]+/g, '_') : 'mazo') + '.txt', K.exportText(store(), [id])); return; }
+    if (act === 'deck-add') { lastDeckForAdd = id; return openCardSheet(null); }
+    if (act === 'deck-delete') {
+      if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Sí, borrar el mazo y sus tarjetas'; return; }
+      const d = store().decks.find(x => x.id === id);
+      if (d) { d.deletedAt = Date.now(); d.updatedAt = Date.now(); }
+      invalidate(); touch(); flush(); closeSheet(); toast('Mazo borrado'); return;
+    }
+  }
+  function onSheetSubmit(e) {
+    e.preventDefault();
+    const f = e.target;
+    if (f.id === 'dkCardForm') return saveCardForm(f);
+    if (f.id === 'dkSettingsForm') {
+      const s = store(), data = new FormData(f);
+      for (const k of ['newPerDay', 'reviewsPerDay']) { const n = Math.round(Number(data.get(k))); if (Number.isFinite(n) && n >= 0) s.settings[k] = Math.min(9999, n); }
+      const speakMode = String(data.get('autoSpeak') || '');
+      if (speakMode) s.settings.autoSpeak = speakMode; else delete s.settings.autoSpeak;
+      s.settings.updatedAt = new Date().toISOString();
+      invalidate(); touch(); flush(); closeSheet(); toast('Ajustes guardados'); return;
+    }
+    if (f.id === 'dkDeckForm') {
+      const d = store().decks.find(x => x.id === f.dataset.id), name = String(new FormData(f).get('name') || '').trim();
+      if (d && name) { d.name = name; d.updatedAt = Date.now(); invalidate(); touch(); flush(); }
+      closeSheet(); return;
+    }
+  }
+  function onSheetInput(e) {
+    if (e.target.id === 'dkSearch') paintBrowse(e.target.value);
+    lastInteraction = Date.now();
+  }
+  function onSheetChange(e) {
+    if (e.target.id === 'dkImportFile' && e.target.files[0]) readImportFile(e.target.files[0]);
+    if (e.target.name === 'deck' && e.target.form && e.target.form.id === 'dkCardForm') {
+      const input = e.target.form.elements.newDeck;
+      input.hidden = e.target.value !== '__new';
+      if (!input.hidden) input.focus();
+    }
+    if (e.target.id === 'dkReverse' && pendingImport) showImportPreview(pendingImport.parsed);
+  }
+
+  // ---------- Pantalla de Alemán ----------
+  function hucha() {
+    let goal = null, progress = null;
+    try { goal = P && P.activeGoal ? P.activeGoal(db) : null; progress = goal && P.goalProgressForDb ? P.goalProgressForDb(db, goal.id) : null; } catch (e) { goal = null; }
+    return '<button type="button" class="dk-side-card" data-dk="premios"><span class="dk-eyebrow">Hucha compartida</span><b>' + esc(goal ? goal.name : 'Sin objetivo de compra') + '</b>' +
+      '<small>' + (goal && progress ? euro(progress.amount) + ' de ' + euro(goal.amount) + ' · alemán y piano llenan la misma hucha' : 'Crea un objetivo en Premios') + '</small></button>';
+  }
+  function freePanel(s) {
+    const running = s.status === 'running' && ownsLock;
+    return '<section class="dk-free"><span class="dk-eyebrow">Estudio libre</span><h2>' + (running ? 'Contando tiempo' : 'En pausa') + '</h2>' +
+      '<strong class="dk-free-clock" id="dkFreeClock">' + clock(s.segments.reduce((n, x) => n + x.seconds, 0)) + '</strong>' +
+      '<p class="dk-muted">Fichas, escuchar, hablar… el tiempo también llena la hucha.</p>' +
+      '<div class="dk-row"><button type="button" data-dk="' + (running ? 'free-pause' : 'free-resume') + '">' + (running ? 'Pausar' : 'Continuar') + '</button>' +
+      '<button type="button" class="dk-primary" data-dk="free-finish">Terminar</button></div></section>';
+  }
+  function paint() {
+    const view = $('view-deutsch');
+    if (!view) return;
+    const content = $('germanContent');
+    if (!content) return;
+    const m = getModel();
+    const all = countsFor(m, null);
+    const due = dueTotal(all.counts);
+    const secs = todaySeconds(), mins = Math.floor(secs / 60);
+    let streak = 0;
+    try { streak = R.streakStats(study().sessions, R.dayKey()).current; } catch (e) {}
+    const s = current();
+    const rows = deckRows(m);
+    const hero = s && s.mode === 'free' ? freePanel(s) :
+      '<section class="dk-hero">' +
+        '<div class="dk-hero-copy"><span class="dk-eyebrow">' + (m.all.length ? 'Para hoy' : 'Empieza aquí') + '</span>' +
+          '<h2>' + (m.all.length ? (due ? plural(due, 'tarjeta', 'tarjetas') : 'Estás al día') : 'Tus tarjetas de alemán') + '</h2>' +
+          '<p class="dk-counts dk-counts-big">' + (m.all.length ? countsHtml(all.counts, null, m) : '') + '</p>' +
+          (m.all.length ? '' : '<p class="dk-muted">Importa tus mazos de Anki o crea tarjetas. El repaso espaciado decide qué toca cada día.</p>') + '</div>' +
+        (m.all.length
+          ? '<button type="button" class="dk-primary dk-start" data-dk="review"' + (due ? '' : ' disabled') + '>' + (due ? 'Repasar' : 'Al día ✓') + '</button>'
+          : '<button type="button" class="dk-primary dk-start" data-dk="import">Importar tarjetas</button>') +
+        '<div class="dk-today"><div class="dk-meter" role="img" aria-label="' + mins + ' de 15 minutos hoy"><i style="width:' + Math.min(100, Math.round(secs / MIN_S * 100)) + '%"></i></div>' +
+          '<span>Hoy ' + mins + ' min de ' + (MIN_S / 60) + (secs >= MIN_S ? ' ✓' : '') + ' · ' + plural(all.today.total, 'respuesta', 'respuestas') + (streak ? ' · racha de ' + plural(streak, 'día', 'días') : '') + '</span></div>' +
+      '</section>';
+    const decks = rows.length ? '<section class="dk-decks" aria-label="Mazos"><h2 class="dk-h2">Mazos</h2>' + rows.map(r => {
+      const c = countsFor(m, r.deckIds).counts;
+      return '<div class="dk-deck" style="--depth:' + r.depth + '">' +
+        '<button type="button" class="dk-deck-main" data-dk="review" data-id="' + esc(r.path) + '"><span class="dk-deck-name">' + esc(r.label) + '</span>' +
+        '<span class="dk-counts">' + countsHtml(c, null, m) + '</span></button>' +
+        (r.deck ? '<button type="button" class="dk-deck-more" data-dk="deck-menu" data-id="' + esc(r.deck.id) + '" aria-label="Opciones de ' + esc(r.label) + '">⋯</button>' : '<span class="dk-deck-more" aria-hidden="true"></span>') + '</div>';
+    }).join('') + '</section>' : '';
+    content.innerHTML = hero +
+      '<nav class="dk-tools" aria-label="Herramientas">' +
+        '<button type="button" data-dk="add"><span aria-hidden="true">＋</span>Tarjeta</button>' +
+        '<button type="button" data-dk="import"><span aria-hidden="true">⇣</span>Importar</button>' +
+        '<button type="button" data-dk="browse"><span aria-hidden="true">⌕</span>Buscar</button>' +
+        '<button type="button" data-dk="stats"><span aria-hidden="true">▦</span>Progreso</button>' +
+        '<button type="button" data-dk="settings"><span aria-hidden="true">⚙</span>Ajustes</button>' +
+      '</nav>' + decks +
+      '<div class="dk-side">' + (s && s.mode === 'free' ? '' :
+        '<button type="button" class="dk-side-card" data-dk="free"><span class="dk-eyebrow">Estudio libre</span><b>Fuera de las tarjetas</b><small>Fichas, escuchar o hablar: el tiempo también cuenta.</small></button>') +
+        hucha() + '</div>';
+  }
+
+  function onViewClick(e) {
+    const b = e.target.closest('[data-dk]');
+    if (!b) return;
+    lastInteraction = Date.now();
+    const act = b.dataset.dk, id = b.dataset.id;
+    if (act === 'home') return root.showView('session');
+    if (act === 'review') return openReview(id || null);
+    if (act === 'import') return openImport();
+    if (act === 'add') return openCardSheet(null);
+    if (act === 'browse') return openBrowse('');
+    if (act === 'stats') return openStats();
+    if (act === 'settings') return openSettings();
+    if (act === 'deck-menu') return openDeckMenu(id);
+    if (act === 'premios') { if (typeof root.openPremios === 'function') root.openPremios(); return; }
+    if (act === 'free') return ensureSession('free').then(ok => { if (!ok) message('Hay una sesión de alemán abierta en otra pestaña.'); paint(); });
+    if (act === 'free-pause') { pause(); flush(); paint(); return; }
+    if (act === 'free-resume') return ensureSession('free').then(() => paint());
+    if (act === 'free-finish') return finishFromView().then(() => paint());
+    if (act === 'retry') { dirty = true; if (flush()) message(''); }
+  }
+
+  // ---------- Acceso desde Hoy ----------
+  function summary() {
+    const m = getModel();
+    if (!m.all.length) return { cards: 0, due: 0, counts: { new: 0, learn: 0, review: 0 } };
+    const c = countsFor(m, null).counts;
+    return { cards: m.all.length, due: dueTotal(c), counts: c };
+  }
+  function hoyCardHtml() {
+    let sm;
+    try { sm = summary(); } catch (e) { return ''; }
+    const mins = Math.floor(todaySeconds() / 60);
+    const title = !sm.cards ? 'Importa tus tarjetas' : sm.due ? plural(sm.due, 'tarjeta', 'tarjetas') : 'Al día ✓';
+    const detail = !sm.cards ? 'Mazos de Anki, CSV o tus clases' :
+      [sm.due ? 'para hoy' : '', sm.counts.new ? plural(sm.counts.new, 'nueva', 'nuevas') : '', sm.counts.review ? plural(sm.counts.review, 'repaso', 'repasos') : '', mins ? 'hoy ' + mins + ' min' : ''].filter(Boolean).join(' · ') || 'Hoy no queda nada';
+    return '<section class="mv2-card dk-hoy' + (sm.due ? ' has-due' : '') + '">' +
+      '<button type="button" class="dk-hoy-main" onclick="GermanStudy.' + (sm.due ? 'review()' : 'open()') + '" aria-label="Alemán: ' + esc(title) + '">' +
+        '<span class="dk-hoy-ico" aria-hidden="true">Ä</span>' +
+        '<span class="dk-hoy-copy"><small>Alemán</small><b>' + esc(title) + '</b><span>' + esc(detail) + '</span></span>' +
+        '<span class="dk-hoy-go">' + (sm.due ? 'Repasar' : 'Abrir') + '</span>' +
+      '</button></section>';
+  }
+  function refreshEntryPoints() {
+    let sm;
+    try { sm = summary(); } catch (e) { return; }
+    doc.querySelectorAll('[data-dk-due]').forEach(el => { el.textContent = !sm.cards ? 'Tarjetas tipo Anki' : sm.due ? plural(sm.due, 'tarjeta', 'tarjetas') + ' para hoy' : 'Al día ✓'; });
+    if (root.MobileV2 && typeof root.MobileV2.renderHoy === 'function' && doc.body.dataset.view === 'session') try { root.MobileV2.renderHoy(); } catch (e) {}
+  }
+
+  // ---------- Arranque ----------
+  function init() {
+    const view = $('view-deutsch');
+    if (!view) return;
+    const pending = study().sessions.filter(s => s.deviceId === deviceId && !s.endedAt).sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+    activeId = pending[0] ? pending[0].id : null;
+    // Una sesión de repaso que quedó abierta (cierre brusco) se cierra con lo ya contado.
+    const left = current();
+    if (left && left.mode !== 'free') { left.status = 'paused'; }
+    // La cabecera de la app ya dice «Alemán» (móvil, iPad y escritorio).
+    view.innerHTML = '<div id="germanError" class="dk-error-bar" role="status" hidden></div>' +
+      '<div id="germanContent" class="dk-content"></div>';
+    view.addEventListener('click', onViewClick);
+    view.addEventListener('dragover', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
+    view.addEventListener('drop', e => { const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) { e.preventDefault(); openImport(); readImportFile(f); } });
+    doc.addEventListener('keydown', onKey);
+    ['pointerdown', 'keydown'].forEach(type => doc.addEventListener(type, () => { if (reviewOpen() || doc.body.dataset.view === 'deutsch') lastInteraction = Date.now(); }, { passive: true, capture: true }));
+    root.addEventListener('app:viewchange', e => {
+      const name = e.detail && e.detail.name;
+      if (name === 'deutsch') paint();
+      else if (!reviewOpen()) { const s = current(); if (s && s.mode !== 'free') pause(); }
+      if (name === 'session') refreshEntryPoints();
+    });
+    doc.addEventListener('visibilitychange', () => {
+      if (doc.hidden) { advance(); const s = current(); if (s && s.mode !== 'free') pause(); flush(); }
+      else lastTick = Date.now();
+    });
+    root.addEventListener('pagehide', () => { try { advance(); const s = current(); if (s && s.mode !== 'free') pause(); flush(); } catch (e) {} unlock(); });
+    root.addEventListener('storage', e => { if (e.key === 'alberto_piano_v2' && !ownsLock) { invalidate(); if (doc.body.dataset.view === 'deutsch' && !reviewOpen()) paint(); } });
+    // Antes de sincronizar con la nube, lo pendiente se guarda (app.js llama a flushSaveDataSoon).
+    const originalFlush = root.flushSaveDataSoon;
+    if (typeof originalFlush === 'function') root.flushSaveDataSoon = function() { if (dirty) flush(); return originalFlush.apply(this, arguments); };
+    setInterval(() => {
+      try {
+        advance();
+        const s = current();
+        if (s && s.mode === 'free' && doc.body.dataset.view === 'deutsch') { const el = $('dkFreeClock'); if (el) el.textContent = clock(s.segments.reduce((n, x) => n + x.seconds, 0)); }
+      } catch (e) { message(e.message); }
+    }, 1000);
+    paint();
+    refreshEntryPoints();
+    setInterval(refreshEntryPoints, 60000);
+  }
+  function openGoalManager() { if (typeof root.openPremios === 'function') root.openPremios(); }
+
+  root.GermanStudy = {
+    hasActiveSession: () => Boolean(current()),
+    open: () => root.showView('deutsch'),
+    review: deckKey => openReview(deckKey || null),
+    openImport: () => { root.showView('deutsch'); openImport(); },
+    openGoalManager,
+    refreshMoney: () => { if (!reviewOpen() && !sheetOpen()) paint(); },
+    summary, hoyCardHtml,
+    _debug: { getModel, flush, isDirty: () => dirty, store },
+  };
+  if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', init, { once: true }); else init();
 })(window);

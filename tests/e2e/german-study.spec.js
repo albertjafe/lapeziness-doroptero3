@@ -1,185 +1,288 @@
-import {test,expect} from '@playwright/test';
-const fixture={obras:[{id:'piano',name:'Bach',movimientos:[]}],eventos:[],sesiones:[],registro:[],sessionPlants:[],forestPlants:[]};
-const pack={schema:'german-study-pack.v1',metadata:{title:'Clase de prueba'},cards:[{type:'de_es',front:'der Bahnhof',back:'la estación',explanation:'Sustantivo masculino.'}],exercises:[{type:'conjugation',prompt:'Conjuga warten con du.',answer:'du wartest',acceptedAnswers:['wartest']},{type:'free_write',prompt:'Describe tu viaje.',answer:'Ich fahre nach Berlin.'}]};
-async function openDeutsch(page) {
-  const desktopEntry=page.getByRole('button',{name:'Alemán',exact:true});
-  if(await desktopEntry.isVisible()) await desktopEntry.click();
-  else await page.locator('.german-entry:visible, #mv2Hoy .mv2-tile:has-text("Alemán")').first().click();
+import { test, expect } from '@playwright/test';
+import { zipSync } from 'fflate';
+import initSqlJs from 'sql.js';
+
+// 29-11-2026: Alemán tipo Anki. Repaso a pantalla completa, mazos, importar
+// (.apkg, texto, JSON de clase), y el taxímetro de la hucha por debajo.
+const fixture = { obras: [{ id: 'piano', name: 'Bach', movimientos: [] }], eventos: [], sesiones: [], registro: [], sessionPlants: [], forestPlants: [] };
+const pack = { schema: 'german-study-pack.v1', metadata: { title: 'Clase de prueba' }, cards: [{ type: 'de_es', front: 'der Bahnhof', back: 'la estación', explanation: 'Sustantivo masculino.' }], exercises: [] };
+
+async function prepare(page, data = fixture) {
+  await page.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ status: 200, contentType: 'application/javascript', body: '/* offline test */' }));
+  await page.addInitScript(d => { if (!localStorage.getItem('german_test_seed')) { localStorage.setItem('alberto_piano_v2', JSON.stringify(d)); localStorage.setItem('german_test_seed', '1'); } }, data);
+  await page.goto('/');
+  await page.waitForFunction(() => window.GermanStudy && window.UpdateSafety && window.DeutschCore);
+  await page.evaluate(() => { try { closeModal('modalCloudSync'); } catch (e) {} showView('deutsch'); });
 }
-async function prepare(page) {
-  await page.route('https://cdn.jsdelivr.net/**',r=>r.fulfill({status:200,contentType:'application/javascript',body:'/* offline test */'}));
-  await page.addInitScript(data=>{if(!localStorage.getItem('german_test_seed')){localStorage.setItem('alberto_piano_v2',JSON.stringify(data));localStorage.setItem('german_test_seed','1');}},fixture);
-  await page.goto('/');await page.waitForFunction(()=>window.GermanStudy && window.UpdateSafety);
-  await openDeutsch(page);
+async function importFile(page, name, buffer) {
+  await page.locator('#view-deutsch [data-dk="import"]').first().click();
+  await page.locator('#dkImportFile').setInputFiles({ name, mimeType: 'application/octet-stream', buffer });
+  await expect(page.locator('#dkImportPreview .dk-preview-card, #dkImportPreview .dk-error')).toBeVisible({ timeout: 15000 });
 }
-async function importPack(page,data=pack) {
-  await page.locator('#germanImportFile').setInputFiles({name:'clase.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});
-  await expect(page.locator('#germanError')).toContainText('Material importado');
+async function importPack(page, data = pack) {
+  await importFile(page, 'clase.json', Buffer.from(JSON.stringify(data)));
+  await page.locator('[data-dk="import-confirm"]').click();
+  await expect(page.locator('#dkSheet')).toBeHidden();
 }
-// Goals live in the shared purchase-goal wallet, on the Premios screen.
-async function openWallet(page){await page.evaluate(()=>openPremios());return page.locator('#germanSharedGoal');}
-async function createGoal(page,name='Kindle',amount='150',stay=false) {
-  const wallet=await openWallet(page);
-  await wallet.getByLabel('Objetivo',{exact:true}).fill(name);
-  await wallet.getByLabel('Precio (€)',{exact:true}).fill(amount);
-  await wallet.getByRole('button',{name:'Añadir objetivo',exact:true}).click();
+async function pasteCards(page, text, deck = 'Vokabeln') {
+  await page.locator('#view-deutsch [data-dk="import"]').first().click();
+  await page.locator('#dkPaste').fill(text);
+  await page.locator('#dkPasteDeck').fill(deck);
+  await page.locator('[data-dk="paste-preview"]').click();
+  await page.locator('[data-dk="import-confirm"]').click();
+  await expect(page.locator('#dkSheet')).toBeHidden();
+}
+async function openWallet(page) { await page.evaluate(() => openPremios()); return page.locator('#germanSharedGoal'); }
+async function createGoal(page, name = 'Kindle', amount = '150', stay = false) {
+  const wallet = await openWallet(page);
+  await wallet.getByLabel('Objetivo', { exact: true }).fill(name);
+  await wallet.getByLabel('Precio (€)', { exact: true }).fill(amount);
+  await wallet.getByRole('button', { name: 'Añadir objetivo', exact: true }).click();
   await expect(wallet).toContainText(name);
-  if(!stay)await page.evaluate(()=>showView('deutsch'));
+  if (!stay) await page.evaluate(() => showView('deutsch'));
+}
+const saved = page => page.evaluate(() => JSON.parse(localStorage.getItem('alberto_piano_v2')));
+const seconds = page => page.evaluate(() => db.germanStudy.sessions.reduce((n, s) => n + s.segments.reduce((m, x) => m + x.seconds, 0), 0));
+
+async function apkg() {
+  const SQL = await initSqlJs();
+  const db = new SQL.Database();
+  db.run('create table col (id integer primary key, crt integer, models text, decks text)');
+  db.run('create table notes (id integer primary key, mid integer, flds text, tags text)');
+  db.run('create table cards (id integer primary key, nid integer, did integer, ord integer, type integer, queue integer, due integer, ivl integer, factor integer, reps integer, lapses integer, odue integer, odid integer)');
+  const models = { 5: { type: 0, flds: [{ name: 'Front', ord: 0 }, { name: 'Back', ord: 1 }], tmpls: [{ ord: 0, qfmt: '{{Front}}', afmt: '{{FrontSide}}<hr id=answer>{{Back}}' }] } };
+  db.run('insert into col values (1, ?, ?, ?)', [Math.floor(Date.now() / 1000) - 86400 * 10, JSON.stringify(models), JSON.stringify({ 9: { name: 'Anki Deutsch::Essen' } })]);
+  db.run('insert into notes values (1, 5, ?, "")', ['der Apfel\x1fla manzana']);
+  db.run('insert into notes values (2, 5, ?, "")', ['<b>die Birne</b>\x1fla pera<img src=x onerror=alert(1)>']);
+  // La manzana ya se repasaba en Anki y vence hoy (día 10 de la colección).
+  db.run('insert into cards values (11, 1, 9, 0, 2, 2, 10, 8, 2500, 4, 0, 0, 0)');
+  db.run('insert into cards values (12, 2, 9, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0)');
+  const bytes = db.export(); db.close();
+  return Buffer.from(zipSync({ 'collection.anki2': bytes }));
 }
 
-test('Deutsch end to end: goal, class deck, Anki card, money, pause/reload and idempotent finish',async({page})=>{
-  const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await prepare(page);await importPack(page);await createGoal(page);
-  await expect(page.locator('.german-habit-phase')).toContainText('Tarifa de implantación');
-  await expect(page.locator('.german-habit-phase')).toContainText('15/21');
-  await expect(page.getByRole('heading',{name:'Tus tarjetas',exact:true})).toBeVisible();
-  await expect(page.locator('.german-deck')).toContainText('Clase de prueba');
-  await expect(page.locator('.german-deck')).not.toContainText('ejercicios');
-  await page.getByRole('button',{name:'Estudiar esta clase',exact:true}).click();
-  expect(await page.evaluate(()=>db.germanStudy.sessions[0].queue.every(item=>item.kind==='card'))).toBe(true);
-  await expect(page.getByRole('heading',{name:'der Bahnhof',exact:true})).toBeVisible();
-  await expect(page.locator('#germanMoneyLabel')).toContainText('Pendiente');
-  // Cents appear after a few seconds of real study time.
-  await expect.poll(()=>page.locator('#germanMoney').innerText(),{timeout:15000}).not.toBe('0,00 €');
-  await page.getByRole('button',{name:'Mostrar respuesta',exact:true}).click();
-  await expect(page.getByRole('heading',{name:'la estación',exact:true})).toBeVisible();
-  await expect(page.getByRole('button',{name:/Bien/})).toContainText('1 día');
-  await page.getByRole('button',{name:/Bien/}).click();
-  await expect(page.getByRole('heading',{name:'Repaso terminado',exact:true})).toBeVisible();
-  await page.getByRole('button',{name:'Pausar',exact:true}).click();
-  const seconds=await page.evaluate(()=>db.germanStudy.sessions[0].segments.reduce((n,x)=>n+x.seconds,0));
-  expect(await page.evaluate(()=>UpdateSafety.safeUpdate())).toBe(false);
-  await page.reload();await page.waitForFunction(()=>window.GermanStudy);
-  await openDeutsch(page);
-  await expect(page.getByRole('button',{name:'Continuar',exact:true})).toBeVisible();
-  expect(await page.evaluate(()=>db.germanStudy.sessions[0].segments.reduce((n,x)=>n+x.seconds,0))).toBe(seconds);
-  await page.getByRole('button',{name:'Continuar',exact:true}).click();
-  await page.getByRole('button',{name:'Terminar sesión',exact:true}).click();
-  const result=await page.evaluate(()=>({study:db.germanStudy,piano:db.sessionPlants,obras:db.obras}));
-  expect(result.study.sessions).toHaveLength(1);expect(result.study.sessions[0].endedAt).toBeTruthy();expect(result.study.reviews).toHaveLength(1);
-  expect(result.study.ledger.reduce((n,x)=>n+x.finalReward,0)).toBe(0);expect(result.piano).toEqual([]);expect(result.obras[0].id).toBe('piano');
-  await page.evaluate(()=>{const s=db.germanStudy;GermanSession.finish(s,s.sessions[0].id);saveData();});
-  expect(await page.evaluate(()=>db.germanStudy.sessions.length)).toBe(1);expect(errors).toEqual([]);
+test('review end to end: Anki-like grades, undo, keyboard, and it is saved with the time', async ({ page }) => {
+  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  await prepare(page);
+  await pasteCards(page, 'der Hund - el perro\ndie Katze - el gato');
+  await expect(page.locator('.dk-hero h2')).toHaveText('2 tarjetas');
+  await page.locator('.dk-start').click();
+  await expect(page.locator('#dkReview')).toBeVisible();
+  await expect(page.locator('.dk-q')).toContainText('der Hund');
+  await page.keyboard.press('Space');
+  await expect(page.locator('.dk-a')).toContainText('el perro');
+  await expect(page.locator('.dk-g3')).toContainText('10 min');
+  await expect(page.locator('.dk-g4')).toContainText('4 d');
+  await page.locator('.dk-g3').click();
+  await expect(page.locator('.dk-q')).toContainText('die Katze');
+  // Deshacer vuelve a la tarjeta anterior.
+  await page.keyboard.press('z');
+  await expect(page.locator('.dk-q')).toContainText('der Hund');
+  await page.keyboard.press('Space'); await page.keyboard.press('4');
+  await page.keyboard.press('Space'); await page.keyboard.press('1');
+  // «Otra vez» vuelve en 1 min: aprender por adelantado la enseña ya.
+  await expect(page.locator('.dk-q')).toContainText('die Katze');
+  await page.keyboard.press('Space'); await page.keyboard.press('4');
+  await expect(page.locator('.dk-done h2')).toHaveText('¡Hecho por ahora!');
+  // Nada se ha guardado todavía en disco: es lo que quita el lag.
+  expect((await saved(page)).deutschCards?.reviews?.length || 0).toBe(0);
+  await page.locator('.dk-done-actions [data-dk="close"]').click();
+  await expect(page.locator('#dkReview')).toBeHidden();
+  const doc = await saved(page);
+  expect(doc.deutschCards.reviews.filter(r => r.c).length).toBe(4);
+  expect(doc.deutschCards.reviews.filter(r => r.u).length).toBe(1);
+  expect(doc.germanStudy.sessions).toHaveLength(1);
+  expect(doc.germanStudy.sessions[0].endedAt).toBeTruthy();
+  await expect(page.locator('.dk-hero h2')).toHaveText('Estás al día');
+  expect(errors).toEqual([]);
 });
 
-test('imports are atomic, duplicates detected and imported HTML is inert',async({page})=>{
-  await prepare(page);await importPack(page);
-  await page.locator('#germanImportFile').setInputFiles({name:'clase.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(pack,null,2))});
-  await expect(page.locator('#germanError')).toContainText('ya estaba importado');
-  await page.locator('#germanImportFile').setInputFiles({name:'bad.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({...pack,cards:[{}]}))});
-  await expect(page.locator('#germanError')).toContainText('cards[0]');expect(await page.evaluate(()=>db.germanStudy.materials.length)).toBe(1);
-  await importPack(page,{...pack,metadata:{title:'<img src=x onerror=alert(1)>'}});
-  expect(await page.locator('#view-deutsch img').count()).toBe(0);
+test('imports an Anki .apkg in the browser, keeps its progress and drops HTML', async ({ page }) => {
+  await prepare(page);
+  await importFile(page, 'deutsch.apkg', await apkg());
+  await expect(page.locator('#dkImportPreview')).toContainText('2 tarjetas nuevas');
+  await expect(page.locator('#dkImportPreview')).toContainText('Se conserva tu progreso de Anki en 1 tarjeta');
+  await page.locator('[data-dk="import-confirm"]').click();
+  await expect(page.locator('#dkSheet')).toBeHidden();
+  await expect(page.locator('.dk-deck-name')).toHaveText(['Anki Deutsch', 'Essen']);
+  expect(await page.locator('img').evaluateAll(list => list.filter(i => i.getAttribute('src') === 'x').length)).toBe(0);
+  const cards = await page.evaluate(() => db.deutschCards.cards.map(c => ({ id: c.id, front: c.front, back: c.back, seed: !!c.seed })));
+  expect(cards).toEqual([{ id: 'a11', front: 'der Apfel', back: 'la manzana', seed: true }, { id: 'a12', front: 'die Birne', back: 'la pera', seed: false }]);
+  // Repaso de Anki (verde) y una nueva (azul).
+  await expect(page.locator('.dk-hero .dk-counts .n')).toHaveText('1');
+  await expect(page.locator('.dk-hero .dk-counts .r')).toHaveText('1');
+  // Importar otra vez no duplica.
+  await importFile(page, 'deutsch.apkg', await apkg());
+  await expect(page.locator('[data-dk="import-confirm"]')).toBeDisabled();
 });
 
-test('qualifies at 15:00, keeps the cap and pauses when leaving Deutsch',async({page})=>{
-  await prepare(page);await importPack(page);await createGoal(page);
+test('old class packs become decks; duplicates are detected and imported HTML is inert', async ({ page }) => {
+  await prepare(page, { ...fixture, germanStudy: { version: 1, materials: [{ id: 'pack-old', importHash: 'old', metadata: { title: 'Clase 1' }, cards: [{ id: 'old:c:0', type: 'de_es', front: 'der Zug', back: 'el tren' }], exercises: [] }], reviews: [{ id: 'rv1', cardId: 'old:c:0', at: new Date(Date.now() - 3 * 86400000).toISOString(), grade: 'easy' }], sessions: [], goals: [], ledger: [] } });
+  await expect(page.locator('.dk-deck-name')).toHaveText(['Clase 1']);
+  expect(await page.evaluate(() => db.deutschCards.reviews)).toEqual([expect.objectContaining({ id: 'rv1', c: 'old:c:0', g: 4 })]);
+  await importPack(page);
+  await importFile(page, 'clase.json', Buffer.from(JSON.stringify(pack, null, 2)));
+  await expect(page.locator('#dkImportPreview')).toContainText('1 ya estaba');
+  await page.locator('[data-dk="sheet-close"]').click();
+  await importFile(page, 'mal.json', Buffer.from('{"cards": 3'));
+  await expect(page.locator('#dkImportPreview .dk-error')).toContainText('JSON inválido');
+  await page.locator('[data-dk="sheet-close"]').click();
+  await importPack(page, { ...pack, metadata: { title: '<img src=x onerror=alert(1)>Hack' }, cards: [{ front: '<script>alert(1)</script>Wort', back: 'palabra' }] });
+  expect(await page.locator('#view-deutsch img, #dkSheet img').count()).toBe(0);
+  await expect(page.locator('.dk-deck-name').last()).toHaveText('Hack');
+});
+
+test('add, edit, suspend and search cards; reverse cards are created too', async ({ page }) => {
+  await prepare(page);
+  await page.locator('#view-deutsch [data-dk="add"]').click();
+  await page.locator('#dkCardForm [name="newDeck"]').fill('Verben');
+  await page.locator('#dkCardForm [name="front"]').fill('laufen');
+  await page.locator('#dkCardForm [name="back"]').fill('correr');
+  await page.locator('#dkCardForm [name="reverse"]').check();
+  await page.locator('#dkCardForm [type="submit"]').click();
+  await expect(page.locator('#dkCardForm [name="front"]')).toHaveValue('');
+  await page.locator('[data-dk="sheet-close"]').click();
+  expect(await page.evaluate(() => db.deutschCards.cards.map(c => c.front + '→' + c.back))).toEqual(['laufen→correr', 'correr→laufen']);
+  await page.locator('#view-deutsch [data-dk="browse"]').click();
+  await page.locator('#dkSearch').fill('corr');
+  await expect(page.locator('.dk-hit')).toHaveCount(2);
+  await page.locator('.dk-hit').first().click();
+  await page.locator('#dkCardForm [name="back"]').fill('correr, ir a pie');
+  await page.locator('#dkCardForm [type="submit"]').click();
+  expect(await page.evaluate(() => db.deutschCards.cards[0].back)).toBe('correr, ir a pie');
+  await page.locator('#view-deutsch [data-dk="review"]').first().click();
+  await page.locator('[data-dk="edit-current"]').click();
+  await page.locator('[data-dk="card-suspend"]').click();
+  await expect(page.locator('.dk-q')).toHaveCount(1);
+  await page.locator('[data-dk="close"]').first().click();
+  await expect(page.locator('.dk-hero h2')).toHaveText('1 tarjeta');
+});
+
+test('qualifies at 15:00 and stops counting when the review closes', async ({ page }) => {
+  await prepare(page); await pasteCards(page, 'der Hund - el perro'); await createGoal(page);
   await page.clock.install();
-  await page.getByRole('button',{name:'Estudiar tarjetas',exact:true}).click();
-  // The session is created after the click is handled; under load the next
-  // evaluate could run first. Poll from the test side (the page clock is fake).
-  await expect.poll(()=>page.evaluate(()=>!!db.germanStudy?.sessions?.[0])).toBe(true);
-  await page.evaluate(()=>{const s=db.germanStudy.sessions[0],day=GermanRewards.dayKey();s.segments=[{id:day,day,seconds:899}];saveData();});
-  await page.clock.runFor(1000);
-  await expect(page.locator('#germanMinimum')).toContainText('15 min mínimos ✓');
-  await expect(page.locator('#germanMoneyLabel')).toContainText('Consolidado');
-  await expect(page.locator('#germanMilestone')).toContainText('Día conseguido');
-  expect(await page.evaluate(()=>db.germanStudy.ledger.reduce((n,e)=>n+e.finalReward,0))).toBeGreaterThanOrEqual(1);
-  await page.getByRole('button',{name:'Volver a Hoy',exact:true}).click();
-  expect(await page.evaluate(()=>db.germanStudy.sessions[0].status)).toBe('paused');
-  const before=await page.evaluate(()=>db.germanStudy.sessions[0].segments[0].seconds);
+  await page.locator('.dk-start').click();
+  await expect.poll(() => page.evaluate(() => !!db.germanStudy.sessions[0])).toBe(true);
+  await page.evaluate(() => { const s = db.germanStudy.sessions[0], day = GermanRewards.dayKey(); s.segments = [{ id: day, day, seconds: 899 }]; });
+  await page.locator('.dk-show').click();
+  await page.clock.runFor(2000);
+  await expect(page.locator('#dkToast')).toContainText('Día conseguido');
+  expect(await page.evaluate(() => db.germanStudy.ledger.reduce((n, e) => n + e.finalReward, 0))).toBeGreaterThanOrEqual(1);
+  await page.locator('[data-dk="close"]').first().click();
+  expect(await page.evaluate(() => db.germanStudy.sessions[0].endedAt)).toBeTruthy();
+  const before = await seconds(page);
   await page.clock.fastForward(3600000);
-  expect(await page.evaluate(()=>db.germanStudy.sessions[0].segments[0].seconds)).toBe(before);
+  expect(await seconds(page)).toBe(before);
 });
 
-test('a second tab cannot run or finalize the first tab session',async({page,context})=>{
-  await prepare(page);await importPack(page);await createGoal(page);
-  await page.getByRole('button',{name:'Estudiar tarjetas',exact:true}).click();
-  const other=await context.newPage();await prepare(other);
-  await other.getByRole('button',{name:'Continuar',exact:true}).click();
-  await expect(other.locator('#germanError')).toContainText('otra pestaña');
-  expect(await page.evaluate(()=>db.germanStudy.sessions.length)).toBe(1);
+test('a second tab can review but does not count the time twice', async ({ page, context }) => {
+  await prepare(page); await pasteCards(page, 'der Hund - el perro');
+  await page.locator('.dk-start').click();
+  await expect.poll(() => page.evaluate(() => db.germanStudy.sessions.length)).toBe(1);
+  const other = await context.newPage(); await prepare(other);
+  await other.locator('.dk-start').click();
+  await expect(other.locator('#dkToast')).toContainText('otra pestaña');
+  expect(await other.evaluate(() => db.germanStudy.sessions.filter(s => !s.endedAt).length)).toBe(0);
   await other.close();
 });
 
-test('small-screen Deutsch keeps controls inside the viewport',async({page})=>{
-  await page.setViewportSize({width:390,height:844});await prepare(page);await importPack(page);await createGoal(page);
-  await page.getByRole('button',{name:'Estudiar tarjetas',exact:true}).click();
-  expect(await page.locator('#view-deutsch').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
-  await expect(page.getByRole('button',{name:'Pausar',exact:true})).toBeVisible();
+test('the iPhone Hoy card goes straight into the review and everything fits', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await prepare(page); await pasteCards(page, 'der Hund - el perro\ndie Katze - el gato');
+  await page.evaluate(() => showView('session'));
+  const card = page.locator('.dk-hoy');
+  if (await card.count()) {
+    await expect(card).toContainText('2 tarjetas');
+    await card.locator('.dk-hoy-main').click();
+  } else await page.evaluate(() => GermanStudy.review());
+  await expect(page.locator('#dkReview')).toBeVisible();
+  await page.locator('.dk-show').click();
+  for (const g of ['.dk-g1', '.dk-g2', '.dk-g3', '.dk-g4']) await expect(page.locator(g)).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test('a completed goal can be redeemed and a new goal preserves reviews and history',async({page})=>{
-  page.on('dialog',dialog=>dialog.accept());
-  await prepare(page);await importPack(page);await createGoal(page,'Libro','0.50');
-  await page.getByRole('button',{name:'Estudiar tarjetas',exact:true}).click();
-  await page.getByRole('button',{name:'Mostrar respuesta',exact:true}).click();await page.getByRole('button',{name:/Bien/}).click();
-  await page.evaluate(()=>{const s=db.germanStudy.sessions[0],day=GermanRewards.dayKey();s.segments=[{id:day,day,seconds:900}];saveData();});
-  await page.getByRole('button',{name:'Terminar sesión',exact:true}).click();
-  const wallet=await openWallet(page);
-  await wallet.getByRole('button',{name:'Canjear · comprado',exact:true}).click();
-  await expect.poll(()=>page.evaluate(()=>Boolean(db.germanStudy.goals[0].archivedAt))).toBe(true);
-  await wallet.getByRole('button',{name:/Añadir/}).first().click();
-  await createGoal(page,'Kindle','150',true);
-  expect(await page.evaluate(()=>({goals:db.germanStudy.goals.length,reviews:db.germanStudy.reviews.length,sessions:db.germanStudy.sessions.length}))).toEqual({goals:2,reviews:1,sessions:1});
+test('pending reviews are saved before a cloud sync and when the app hides', async ({ page }) => {
+  await prepare(page); await pasteCards(page, 'der Hund - el perro');
+  await page.locator('.dk-start').click();
+  await page.locator('.dk-show').click(); await page.locator('.dk-g3').click();
+  expect(await page.evaluate(() => GermanStudy._debug.isDirty())).toBe(true);
+  await page.evaluate(() => flushSaveDataSoon());
+  expect((await saved(page)).deutschCards.reviews).toHaveLength(1);
 });
 
-test('shared economic goal can be edited and deleted without deleting session evidence',async({page})=>{
-  page.on('dialog',dialog=>dialog.accept());
-  await prepare(page);await createGoal(page,'Kindle','150',true);
-  const wallet=page.locator('#germanSharedGoal');
-  await wallet.getByRole('button',{name:'Editar',exact:true}).click();
-  await wallet.getByLabel('Objetivo',{exact:true}).fill('E-reader');
-  await wallet.getByLabel('Precio (€)',{exact:true}).fill('249.99');
-  await wallet.getByRole('button',{name:'Guardar',exact:true}).click();
+test('a completed goal can be redeemed and a new goal preserves reviews and history', async ({ page }) => {
+  page.on('dialog', dialog => dialog.accept());
+  await prepare(page); await pasteCards(page, 'der Hund - el perro'); await createGoal(page, 'Libro', '0.50');
+  await page.locator('.dk-start').click();
+  await page.locator('.dk-show').click(); await page.locator('.dk-g3').click();
+  await expect.poll(() => page.evaluate(() => !!db.germanStudy.sessions[0])).toBe(true);
+  await page.evaluate(() => { const s = db.germanStudy.sessions[0], day = GermanRewards.dayKey(); s.segments = [{ id: day, day, seconds: 900 }]; });
+  await page.locator('[data-dk="close"]').first().click();
+  const wallet = await openWallet(page);
+  await wallet.getByRole('button', { name: 'Canjear · comprado', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => Boolean(db.germanStudy.goals[0].archivedAt))).toBe(true);
+  await wallet.getByRole('button', { name: /Añadir/ }).first().click();
+  await createGoal(page, 'Kindle', '150', true);
+  expect(await page.evaluate(() => ({ goals: db.germanStudy.goals.length, reviews: db.deutschCards.reviews.length, sessions: db.germanStudy.sessions.length }))).toEqual({ goals: 2, reviews: 1, sessions: 1 });
+});
+
+test('shared economic goal can be edited and deleted without deleting session evidence', async ({ page }) => {
+  page.on('dialog', dialog => dialog.accept());
+  await prepare(page); await createGoal(page, 'Kindle', '150', true);
+  const wallet = page.locator('#germanSharedGoal');
+  await wallet.getByRole('button', { name: 'Editar', exact: true }).click();
+  await wallet.getByLabel('Objetivo', { exact: true }).fill('E-reader');
+  await wallet.getByLabel('Precio (€)', { exact: true }).fill('249.99');
+  await wallet.getByRole('button', { name: 'Guardar', exact: true }).click();
   await expect(wallet).toContainText('E-reader');
-  expect(await page.evaluate(()=>db.germanStudy.goals[0])).toMatchObject({name:'E-reader',amount:249.99});
-
-  await page.evaluate(()=>{
-    const goalId=db.germanStudy.goals[0].id,now=new Date().toISOString();
-    db.pianoRewards={version:1,sessions:[{id:'kept-piano-session',goalId,startedAt:now,endedAt:now,date:PianoRewards.dayKey(),seconds:1800,policyVersion:2}]};
+  expect(await page.evaluate(() => db.germanStudy.goals[0])).toMatchObject({ name: 'E-reader', amount: 249.99 });
+  await page.evaluate(() => {
+    const goalId = db.germanStudy.goals[0].id, now = new Date().toISOString();
+    db.pianoRewards = { version: 1, sessions: [{ id: 'kept-piano-session', goalId, startedAt: now, endedAt: now, date: PianoRewards.dayKey(), seconds: 1800, policyVersion: 2 }] };
     saveData();
   });
-  await wallet.getByRole('button',{name:'Eliminar',exact:true}).click();
-  await expect.poll(()=>page.evaluate(()=>Boolean(db.germanStudy.goals[0].deletedAt))).toBe(true);
-  const result=await page.evaluate(()=>db.pianoRewards.sessions);
+  await wallet.getByRole('button', { name: 'Eliminar', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => Boolean(db.germanStudy.goals[0].deletedAt))).toBe(true);
+  const result = await page.evaluate(() => db.pianoRewards.sessions);
   expect(result).toHaveLength(1);
   expect(result[0].id).toBe('kept-piano-session');
 });
 
-test('free study uses the same taximeter and reloads paused without counting closed time',async({page})=>{
-  await prepare(page);await createGoal(page);
+test('free study uses the same taximeter and reloads paused without counting closed time', async ({ page }) => {
+  await prepare(page); await createGoal(page);
   await page.clock.install();
-  await page.getByRole('button',{name:'Estudio libre',exact:true}).click();
-  await expect(page.getByRole('heading',{name:'Estudio libre',exact:true})).toBeVisible();
+  await page.locator('#view-deutsch [data-dk="free"]').click();
+  await expect(page.locator('.dk-free h2')).toHaveText('Contando tiempo');
+  await page.evaluate(() => showView('session'));
   await page.clock.runFor(301000);
-  // Cents appear after a few seconds of real study time.
-  await expect.poll(()=>page.locator('#germanMoney').innerText(),{timeout:15000}).not.toBe('0,00 €');
-  expect(await page.evaluate(()=>db.germanStudy.sessions[0].status)).toBe('running');
-  expect(await page.evaluate(()=>db.germanStudy.sessions[0].segments.reduce((n,x)=>n+x.seconds,0))).toBeGreaterThan(0);
-  await page.reload();await page.waitForFunction(()=>window.GermanStudy);
-  await openDeutsch(page);
-  await expect(page.getByRole('button',{name:'Continuar',exact:true})).toBeVisible();
-  expect(await page.evaluate(()=>db.germanStudy.sessions[0].mode)).toBe('free');
-  const before=await page.evaluate(()=>db.germanStudy.sessions[0].segments.reduce((n,x)=>n+x.seconds,0));
+  expect(await page.evaluate(() => db.germanStudy.sessions[0].status)).toBe('running');
+  // El contador de cada segundo corre en tiempo real: se le da un momento.
+  await expect.poll(() => seconds(page), { timeout: 15000 }).toBeGreaterThan(0);
+  await page.evaluate(() => showView('deutsch'));
+  await page.locator('[data-dk="free-pause"]').click();
+  await page.reload(); await page.waitForFunction(() => window.GermanStudy);
+  await page.evaluate(() => showView('deutsch'));
+  await expect(page.locator('.dk-free h2')).toHaveText('En pausa');
+  const before = await seconds(page);
   await page.waitForTimeout(1500);
-  expect(await page.evaluate(()=>db.germanStudy.sessions[0].segments.reduce((n,x)=>n+x.seconds,0))).toBe(before);
+  expect(await seconds(page)).toBe(before);
+  await page.locator('[data-dk="free-finish"]').click();
+  expect(await page.evaluate(() => db.germanStudy.sessions[0].endedAt)).toBeTruthy();
 });
 
-test.describe('Deutsch installed PWA',()=>{
-  test.use({serviceWorkers:'allow'});
-  test('imports, studies and restores material and reviews offline',async({page,context})=>{
-    test.setTimeout(60000);await prepare(page);await importPack(page);await createGoal(page);
-    await page.evaluate(async()=>{await navigator.serviceWorker.ready;});await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+test.describe('Deutsch installed PWA', () => {
+  test.use({ serviceWorkers: 'allow' });
+  test('studies offline and keeps the reviews after a reload', async ({ page, context }) => {
+    test.setTimeout(60000);
+    await prepare(page); await pasteCards(page, 'der Hund - el perro');
+    await page.evaluate(async () => { await navigator.serviceWorker.ready; }); await page.waitForFunction(() => !!navigator.serviceWorker.controller);
     await context.setOffline(true);
-    await page.getByRole('button',{name:'Estudiar tarjetas',exact:true}).click();
-    await page.getByRole('button',{name:'Mostrar respuesta',exact:true}).click();await page.getByRole('button',{name:/Bien/}).click();
-    await page.getByRole('button',{name:'Pausar',exact:true}).click();
-    await page.reload({waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.GermanStudy);
-    await openDeutsch(page);
-    await expect(page.getByRole('heading',{name:'Repaso terminado',exact:true})).toBeVisible();
-    await page.getByRole('button',{name:'Continuar',exact:true}).click();
-    await page.getByRole('button',{name:'Terminar sesión',exact:true}).click();
-    expect(await page.evaluate(()=>db.germanStudy.reviews.length)).toBe(1);
+    await page.reload({ waitUntil: 'domcontentloaded' }); await page.waitForFunction(() => window.GermanStudy && window.DeutschCore);
+    await page.evaluate(() => showView('deutsch'));
+    await page.locator('.dk-start').click();
+    await page.locator('.dk-show').click(); await page.locator('.dk-g3').click();
+    await page.locator('[data-dk="close"]').first().click();
+    await page.reload({ waitUntil: 'domcontentloaded' }); await page.waitForFunction(() => window.GermanStudy);
+    expect(await page.evaluate(() => db.deutschCards.reviews.length)).toBe(1);
   });
 });

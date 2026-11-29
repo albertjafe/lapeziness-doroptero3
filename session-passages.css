@@ -49,3 +49,9 @@
 @media (orientation: landscape) and (max-height: 500px) {
   #cronoPassagePick.sp-pick { display: none; }
 }
+
+/* iPad horizontal (768–820 de alto): fila más compacta para que «Iniciar» quepa en la tarjeta. */
+@media (orientation: landscape) and (min-height: 501px) and (max-height: 820px) {
+  #cronoPassagePick .sp-chip { min-height: 36px; padding: 5px 14px; font-size: 14px; }
+  #cronoPassagePick.sp-pick { margin-top: 2px; }
+}

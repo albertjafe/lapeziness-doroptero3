@@ -264,6 +264,8 @@
       // Por la mañana, hasta contestar: ¿qué tal has dormido? (body-log.js; sin números en Hoy).
       // Va tras Aulas: las reservas siguen justo debajo de las horas.
       (root.BodyLog ? root.BodyLog.sleepPromptHtml(data) : '') +
+      // Alemán (29-11-2026): lo que toca hoy y «Repasar» a un toque, directo al repaso.
+      (root.GermanStudy && root.GermanStudy.hoyCardHtml ? root.GermanStudy.hoyCardHtml() : '') +
       '</div><div class="mv2-col mv2-col-side">' +
       // Hub: hábitos (día del reto, hoy, acciones y mantenimiento) y accesos a todo lo demás.
       (root.HabitHub ? root.HabitHub.renderHoyCard() : '') +
@@ -272,7 +274,6 @@
       '<nav class="mv2-tiles" aria-label="Accesos">' +
         // Calendario ya no está en la barra (nov 2026): su mapa de horas y olas, desde aquí.
         tile('Calendario', 'Horas y olas del mes', "showView('calendario')", 'calendario') +
-        tile('Alemán', 'Tarjetas', "showView('deutsch')", 'aleman') +
         tile('Premios', 'Hucha y logros', 'openPremios()', 'premios') +
         tile('Oportunidades', 'Concursos, festivales y becas', "showView('concursos')", 'oportunidades') +
         tile('Historial', 'Estadísticas', "openSessionArchive('history')", 'historial') +

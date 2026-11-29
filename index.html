@@ -35,14 +35,15 @@
 <link rel="stylesheet" href="reservation-dashboard.css?v=525">
 <link rel="stylesheet" href="mozarteum-dashboard.css?v=540">
 <link rel="stylesheet" href="session-home.css?v=374">
-<link rel="stylesheet" href="german-study.css?v=426">
+<link rel="stylesheet" href="german-study.css?v=545">
+<link rel="stylesheet" href="deutsch.css?v=545">
 <link rel="stylesheet" href="concursos-dossier.css?v=481">
 <link rel="stylesheet" href="oportunidades.css?v=483">
 <link rel="stylesheet" href="habit-trophies.css?v=512">
 <link rel="stylesheet" href="effort-incentives.css?v=440">
 <link rel="stylesheet" href="habits-page.css?v=538">
 <link rel="stylesheet" href="habit-hub.css?v=542">
-<link rel="stylesheet" href="session-passages.css?v=544">
+<link rel="stylesheet" href="session-passages.css?v=545">
 <link rel="stylesheet" href="tasks-today.css?v=518">
 <link rel="stylesheet" href="study-journey.css?v=476">
 <link rel="preload" href="fonts/kalam-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -209,7 +210,7 @@
         <button type="button" onclick="openPremios()"><span aria-hidden="true">★</span><strong>Premios</strong><small>Hucha y logros</small></button>
         <button type="button" onclick="openSessionArchive('history')"><span aria-hidden="true">↗</span><strong>Historial</strong><small>Datos y sesiones</small></button>
         <button type="button" onclick="showView('aulas')"><span aria-hidden="true">⌂</span><strong>Aulas</strong><small>Colonia y Salzburgo</small></button>
-        <button type="button" onclick="showView('deutsch')"><span aria-hidden="true">Ä</span><strong>Alemán</strong><small>Tarjetas y hucha</small></button>
+        <button type="button" onclick="showView('deutsch')"><span aria-hidden="true">Ä</span><strong>Alemán</strong><small data-dk-due>Tarjetas tipo Anki</small></button>
       </div>
     </section>
   </aside>
@@ -225,11 +226,11 @@
     <div class="ipad-today-access-grid">
       <button type="button" onclick="openPremios()"><span aria-hidden="true">★</span><strong>Premios</strong><small>Hucha y logros</small></button>
       <button type="button" onclick="openSessionArchive('history')"><span aria-hidden="true">↗</span><strong>Historial</strong><small>Sesiones y datos</small></button>
-      <button type="button" onclick="showView('deutsch')"><span aria-hidden="true">Ä</span><strong>Deutsch</strong><small>Tarjetas y hucha</small></button>
+      <button type="button" onclick="showView('deutsch')"><span aria-hidden="true">Ä</span><strong>Deutsch</strong><small data-dk-due>Tarjetas tipo Anki</small></button>
       <button type="button" data-ipad-today-register><span aria-hidden="true">＋</span><strong>Registro</strong><small>Añadir minutos</small></button>
     </div>
   </aside>
-  <button type="button" class="german-entry" onclick="showView('deutsch')" aria-label="Abrir Deutsch"><span><strong>Deutsch</strong><small>Tu alemán, día a día · estudio y hucha virtual</small></span><span aria-hidden="true">Ä →</span></button>
+  <button type="button" class="german-entry" onclick="showView('deutsch')" aria-label="Abrir Deutsch"><span><strong>Deutsch</strong><small data-dk-due>Tu alemán, día a día</small></span><span aria-hidden="true">Ä →</span></button>
   <button type="button" class="aulas-today-card" id="aulasTodayCard" onclick="showView('aulas')" aria-label="Abrir Aulas">
     <span class="aulas-today-icon" aria-hidden="true">▦</span>
     <span class="aulas-today-copy"><small>Aulas</small><b>Conectando con el monitor…</b><span></span></span>
@@ -2610,7 +2611,7 @@
 <script src="push-client.js?v=530"></script>
 <script src="crono-state-store.js?v=397"></script>
 <script src="study-edit.js?v=505"></script>
-<script src="app.js?v=544"></script>
+<script src="app.js?v=545"></script>
 <script src="manual-study-activity.js?v=511"></script>
 <script src="chamber-factor-migration.js?v=430"></script>
 <script src="obra-grouping-migration.js?v=515"></script>
@@ -2624,7 +2625,9 @@
 <script src="german-srs.js?v=378"></script>
 <script src="german-import.js?v=382"></script>
 <script src="german-session.js?v=404"></script>
-<script src="german-study.js?v=435"></script>
+<script src="deutsch-core.js?v=545"></script>
+<script src="deutsch-anki.js?v=545"></script>
+<script src="german-study.js?v=545"></script>
 <script src="concursos-dossier.js?v=483"></script>
 <script src="oportunidades.js?v=483"></script>
 <script src="study-session-ux.js?v=542"></script>
@@ -2652,7 +2655,7 @@
 
 
 <!-- Última capa de escritorio Windows: al final para ganar a los estilos inyectados en <head>. -->
-<link rel="stylesheet" href="desktop-app.css?v=441">
+<link rel="stylesheet" href="desktop-app.css?v=545">
 <script src="desktop-app.js?v=461"></script>
 <link rel="stylesheet" href="mobile-v2.css?v=505">
 <link rel="stylesheet" href="body-log.css?v=501">
@@ -2666,7 +2669,7 @@
 <script src="olas.js?v=490"></script>
 <script src="body-log.js?v=501"></script>
 <script src="tasks-today.js?v=518"></script>
-<script src="mobile-v2.js?v=538"></script>
+<script src="mobile-v2.js?v=545"></script>
 </body>
 <script>
   // Activation/reload belongs exclusively to UpdateSafety.
