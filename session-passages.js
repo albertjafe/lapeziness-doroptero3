@@ -63,6 +63,21 @@
     return entry ? keep((entry.sectionRefs || []).map(r => r && r.id)) : [];
   }
 
+  // «♩=120» escrito en una nota → 120 (para seguir el tempo del pasaje).
+  function bpmFrom(text) {
+    const m = /♩\s*=?\s*(\d{2,3})/.exec(String(text || ''));
+    const n = m ? Number(m[1]) : NaN;
+    return n >= 20 && n <= 400 ? n : null;
+  }
+
+  // Añade «♩=bpm» a una nota; si ya tenía uno, lo cambia.
+  function withBpm(text, bpm) {
+    const t = String(text || '').trim();
+    const tag = '♩=' + bpm;
+    if (/♩\s*=?\s*\d{2,3}/.test(t)) return t.replace(/♩\s*=?\s*\d{2,3}/, tag);
+    return t ? t + ' ' + tag : tag;
+  }
+
   // Texto de la nota: una sección por pasaje, con «Bien: lo escrito».
   function noteText(rows) {
     const lines = [];
@@ -104,6 +119,12 @@
     } catch (e) {}
   }
   function toast(text) { try { if (typeof root.showToast === 'function') root.showToast(text); } catch (e) {} }
+  function metronomeBpm() {
+    try {
+      const s = root.__metronomeDebug && root.__metronomeDebug.getState();
+      return s && s.bpm ? Math.round(Number(s.bpm)) : null;
+    } catch (e) { return null; }
+  }
 
   function findWork(database, obraId) {
     return (database && database.obras || []).find(o => o && same(o.id, obraId)) || null;
@@ -186,6 +207,7 @@
     const list = target ? choices(appDb(), target) : [];
     const plan = idle ? Pase.idlePlan() : null;
     const signature = [idle, targetKey(target), adding, picked.join(','), list.map(r => r.id + ':' + r.name).join(','), JSON.stringify(plan)].join('#');
+    Live.render(force);
     if (!force && signature === lastSignature) { markOverflow(row); return; }
     lastSignature = signature;
     if (!idle) { row.hidden = true; row.replaceChildren(); return; }
@@ -289,10 +311,11 @@
     }
     // Con el cronómetro parado: si la sesión del pase se descartó, el pase
     // sigue preparado para la siguiente.
+    // No se borra aquí su sesión: al recargar la app el cronómetro aparece
+    // parado un momento antes de recuperarse, y el pase se desenganchaba y no
+    // se guardaba (1-12-2026). Al plantar, onStart le pone la sesión nueva.
     function idlePlan() {
-      const p = read();
-      if (p && p.runId) { p.runId = null; writeJson(PASE_KEY, p); }
-      return p;
+      return read();
     }
 
     function chipHtml(plan) {
@@ -381,7 +404,8 @@
       const plan = read();
       let draft = plan ? draftFrom(plan.items) : [];
       if (!plan) {
-        const t = currentTarget();
+        const st = cronoState();
+        const t = st && st.state && st.state !== 'idle' ? liveTarget() : currentTarget();
         const work = t && findWork(appDb(), t.obraId);
         // Una obra con movimientos se elige por movimientos en el selector.
         if (t && (t.movId || !(work && (work.movimientos || []).length))) draft = draftFrom([{ value: t.movId ? 'mov::' + t.obraId + '::' + t.movId : 'obra::' + t.obraId }]);
@@ -403,15 +427,19 @@
         items.push({ value: it.movId ? 'mov::' + it.obraId + '::' + it.movId : 'obra::' + it.obraId, obraId: String(it.obraId), movId: it.movId ? String(it.movId) : null, name: it.name });
       });
       if (!items.length) { toast('Elige al menos una obra'); return; }
-      writeJson(PASE_KEY, { items, tipo: getTipo(), runId: null, at: Date.now() });
+      // Con el cronómetro en marcha el pase va con esta sesión.
+      const st = cronoState();
+      const live = !!(st && st.state && st.state !== 'idle' && !st.isRest && st.runId);
+      writeJson(PASE_KEY, { items, tipo: getTipo(), runId: live ? String(st.runId) : null, at: Date.now() });
       planMode = false;
       call('closeModal', 'modalCronoPaseRapido');
       // El cronómetro se pone en la primera obra del pase si lo elegido no está en él.
       const sel = doc.getElementById('cronoObraSelect');
-      if (sel && !items.some(i => i.value === sel.value)) {
+      if (!live && sel && !items.some(i => i.value === sel.value)) {
         const opt = Array.from(sel.options).find(o => items.some(i => i.value === o.value));
         if (opt) { sel.value = opt.value; call('cronoUpdateStartBtn'); }
       }
+      toast(live ? 'Pase apuntado · al terminar te pregunto cómo salió' : 'Pase preparado · se guarda al terminar la sesión');
       renderRow(true);
     }
 
@@ -445,6 +473,8 @@
       if ((Number(call('cronoEffectiveElapsedMs')) || 0) >= minMs()) { root.cronoFinish(run); return; }
       call('cronoStopTick');
       call('cronoStopPauseCountdown');
+      // Sin «Sesión completada»: los pasajes van directos al diario.
+      flushRun(st);
       writeJson(RUN_KEY, null);
       call('cronoReset', 'completed');
       call('cronoRender');
@@ -525,22 +555,209 @@
     const state = cronoState();
     if (!state || state.state !== 'running' || !state.runId) return;
     const target = currentTargetFromRun(state);
-    if (!target || targetKey(target) !== pickTarget || !picked.length) { writeJson(RUN_KEY, null); return; }
-    const S = Sections();
-    const rows = choices(appDb(), target).filter(r => picked.includes(String(r.id)));
-    if (!rows.length || !S) { writeJson(RUN_KEY, null); return; }
+    // Se apunta siempre (aunque no haya pasajes): así se pueden añadir durante
+    // la sesión o al terminar.
+    if (!target) { writeJson(RUN_KEY, null); return; }
+    const rows = targetKey(target) === pickTarget ? choices(appDb(), target).filter(r => picked.includes(String(r.id))) : [];
     writeJson(RUN_KEY, {
       runId: String(state.runId),
       obraId: target.obraId,
       movId: target.movId,
-      passages: rows.map(r => ({ id: r.id, kind: r.kind, name: r.name, obraId: r.obraId, movId: r.movId || null })),
+      passages: rows.map(passageRef),
     });
   }
 
+  const passageRef = r => ({ id: r.id, kind: r.kind, name: r.name, obraId: r.obraId, movId: r.movId || null });
+
   function currentTargetFromRun(state) {
-    if (state.obraId) return { obraId: String(state.obraId), movId: state.movId == null ? null : String(state.movId) };
+    if (state.obraId) {
+      if (state.obraId === '_rest_') return null;
+      const work = findWork(appDb(), state.obraId);
+      if (!work || work.tipo === 'actividad' || String(work.name || '').trim().toLowerCase() === 'general') return null;
+      return { obraId: String(state.obraId), movId: state.movId == null ? null : String(state.movId) };
+    }
     return currentTarget();
   }
+
+  // Obra del cronómetro en marcha (null en descanso o en actividades).
+  function liveTarget() {
+    const state = cronoState();
+    if (!state || !state.state || state.state === 'idle' || state.isRest) return null;
+    return currentTargetFromRun(state);
+  }
+
+  // ---------- Durante la sesión (1-12-2026) ----------
+  // Bajo la obra, con el cronómetro en marcha: el pase apuntado (o «＋ Pase»),
+  // los pasajes de la obra (tocar uno lo añade; tocar uno ya añadido abre su
+  // nota) y «＋ Nuevo». La nota lleva «♩=bpm» con un toque. Todo queda en la
+  // sesión y sale relleno al terminar.
+  const Live = (() => {
+    let editing = null; // id del pasaje con la nota abierta
+    let adding = false;
+    let signature = '';
+
+    function run() {
+      const st = cronoState();
+      const r = readJson(RUN_KEY);
+      if (!st || !st.runId || !r || !same(r.runId, st.runId)) return null;
+      if (!Array.isArray(r.passages)) r.passages = [];
+      return r;
+    }
+
+    // Si el cronómetro arrancó sin apuntar la sesión (recarga, otra versión), se apunta ahora.
+    function ensureRun() {
+      let r = run();
+      if (r) return r;
+      const st = cronoState();
+      const t = liveTarget();
+      if (!st || !st.runId || !t) return null;
+      r = { runId: String(st.runId), obraId: t.obraId, movId: t.movId, passages: [] };
+      writeJson(RUN_KEY, r);
+      return r;
+    }
+
+    function ensure() {
+      if (!doc) return null;
+      let row = doc.getElementById('cronoPassageLive');
+      if (row) return row;
+      const head = doc.querySelector('#cronoStageRun .crono-run-head');
+      if (!head) return null;
+      row = doc.createElement('div');
+      row.id = 'cronoPassageLive';
+      row.className = 'sp-pick sp-live';
+      row.hidden = true;
+      row.setAttribute('aria-label', 'Pasajes y pase de esta sesión');
+      head.insertAdjacentElement('afterend', row);
+      row.addEventListener('click', onClick);
+      row.addEventListener('keydown', onKey);
+      row.addEventListener('scroll', () => markOverflow(row), true);
+      return row;
+    }
+
+    function render(force) {
+      const row = ensure();
+      if (!row) return;
+      const st = cronoState();
+      const t = liveTarget();
+      const on = !!(st && st.state && st.state !== 'idle' && !st.isRest && st.runId);
+      const r = on ? run() : null;
+      const plan = Pase.read();
+      const planHere = !!(on && plan && plan.runId && same(plan.runId, st.runId));
+      const list = t ? choices(appDb(), t) : [];
+      const sig = [on, targetKey(t), editing, adding, JSON.stringify(r && r.passages), list.map(x => x.id + ':' + x.name).join(','), planHere && JSON.stringify(plan)].join('#');
+      // Mientras se escribe no se repinta (perdería el foco).
+      if (!force && (sig === signature || row.contains(doc.activeElement) && doc.activeElement.tagName === 'INPUT')) { markOverflow(row); return; }
+      signature = sig;
+      if (!on) { editing = null; adding = false; row.hidden = true; row.replaceChildren(); return; }
+      row.hidden = false;
+      const pase = planHere
+        ? '<button type="button" class="sp-chip sp-pase is-on" data-sp-act="pase" aria-label="Cambiar el pase de esta sesión" title="' + esc(plan.items.map(i => i.name).join(', ')) + '">🎭 Pase' + (plan.items.length > 1 ? ' (' + plan.items.length + ')' : '') + ' · ' + esc(tipoLabel(plan.tipo)) + ' ✓</button>'
+        : '<button type="button" class="sp-chip sp-pase" data-sp-act="pase" aria-label="Apuntar un pase en esta sesión">＋ Pase</button>';
+      const mine = (r && r.passages) || [];
+      const ids = new Set(mine.map(p => String(p.id)));
+      // Primero los de la sesión (aunque sean de otro movimiento), luego el resto.
+      const extra = list.filter(x => !ids.has(String(x.id)));
+      const chips = mine.map(p => '<button type="button" class="sp-chip is-on' + (editing === String(p.id) ? ' is-editing' : '') + '" aria-pressed="true" aria-label="' + esc('Nota de ' + p.name) + '" data-sp-id="' + esc(p.id) + '">✓ ' + esc(p.name) + (p.note ? ' <small>✎</small>' : '') + '</button>').join('') +
+        extra.map(x => '<button type="button" class="sp-chip" aria-pressed="false" data-sp-id="' + esc(x.id) + '">' + esc(x.name) + (!t.movId && x.movement ? ' <small>' + esc(x.movement) + '</small>' : '') + '</button>').join('');
+      const add = adding
+        ? '<span class="sp-new"><input type="text" class="sp-new-input" maxlength="80" placeholder="Nombre del pasaje" aria-label="Nombre del pasaje nuevo" enterkeyhint="done">' +
+          '<button type="button" class="sp-new-ok" data-sp-act="save">OK</button></span>'
+        : (t ? '<button type="button" class="sp-chip sp-add" data-sp-act="add" aria-label="Añadir un pasaje">＋ ' + (list.length ? 'Nuevo' : 'Pasaje') + '</button>' : '');
+      let html = '<div class="sp-chips">' + pase + (t || mine.length ? '<span class="sp-sep" aria-hidden="true"></span><span class="sp-label">Pasajes</span>' + chips + add : '') + '</div>';
+      const p = editing ? mine.find(x => same(x.id, editing)) : null;
+      if (p) {
+        const bpm = metronomeBpm();
+        html += '<div class="sp-live-note">' +
+          '<input type="text" class="sp-note sp-live-input" maxlength="300" value="' + esc(p.note || '') + '" placeholder="' + esc(p.name) + ': p. ej. sale limpio a ♩=120" aria-label="' + esc('Nota de ' + p.name) + '" enterkeyhint="done">' +
+          (bpm ? '<button type="button" class="sp-bpm" data-sp-act="bpm" aria-label="Añadir el tempo del metrónomo">♩ ' + bpm + '</button>' : '') +
+          '<button type="button" class="sp-new-ok" data-sp-act="note-ok">OK</button>' +
+          '<button type="button" class="sp-live-remove" data-sp-act="remove" aria-label="' + esc('Quitar ' + p.name + ' de la sesión') + '">Quitar</button>' +
+        '</div>';
+      }
+      row.innerHTML = html;
+      markOverflow(row);
+      const focus = row.querySelector(adding ? '.sp-new-input' : '.sp-live-input');
+      if (focus && (adding || editing)) setTimeout(() => { try { focus.focus(); } catch (e) {} }, 30);
+    }
+
+    function saveNote() {
+      const r = run();
+      const input = doc.querySelector('#cronoPassageLive .sp-live-input');
+      const p = r && editing ? r.passages.find(x => same(x.id, editing)) : null;
+      if (p && input) { p.note = String(input.value || '').replace(/\s+/g, ' ').trim().slice(0, 300); writeJson(RUN_KEY, r); }
+      editing = null;
+      render(true);
+      if (p && p.note) toast('Nota apuntada · se guarda en el diario al terminar');
+    }
+
+    function addNew() {
+      const input = doc.querySelector('#cronoPassageLive .sp-new-input');
+      const name = input ? input.value : '';
+      const t = liveTarget();
+      const S = Sections();
+      adding = false;
+      if (!t || !S || !String(name).trim()) { render(true); return; }
+      const created = S.register(appDb(), t.obraId, name, new Date(), t.movId || null);
+      if (!created) { toast('Ese nombre ya existe en otro movimiento'); render(true); return; }
+      const r = ensureRun();
+      if (r && !r.passages.some(x => same(x.id, created.id))) { r.passages.push(passageRef(created)); writeJson(RUN_KEY, r); }
+      persist();
+      render(true);
+    }
+
+    function onClick(event) {
+      const btn = event.target.closest('button');
+      if (!btn) return;
+      const act = btn.dataset.spAct;
+      if (act === 'pase') { Pase.openPlanner(); return; }
+      if (act === 'add') { editing = null; adding = true; render(true); return; }
+      if (act === 'save') { addNew(); return; }
+      if (act === 'note-ok') { saveNote(); return; }
+      if (act === 'bpm') {
+        const input = doc.querySelector('#cronoPassageLive .sp-live-input');
+        const bpm = metronomeBpm();
+        if (input && bpm) { input.value = withBpm(input.value, bpm); input.focus(); }
+        return;
+      }
+      if (act === 'remove') {
+        const r = run();
+        if (r) { r.passages = r.passages.filter(x => !same(x.id, editing)); writeJson(RUN_KEY, r); }
+        editing = null;
+        render(true);
+        return;
+      }
+      const id = btn.dataset.spId;
+      if (!id) return;
+      const r = ensureRun();
+      if (!r) return;
+      if (r.passages.some(x => same(x.id, id))) {
+        // Ya está: se abre (o se cierra) su nota.
+        if (editing === String(id)) saveNote();
+        else { editing = String(id); adding = false; render(true); }
+        return;
+      }
+      const t = liveTarget();
+      const found = t ? choices(appDb(), t).find(x => same(x.id, id)) : null;
+      if (!found) return;
+      r.passages.push(passageRef(found));
+      writeJson(RUN_KEY, r);
+      render(true);
+    }
+
+    function onKey(event) {
+      const cls = event.target.classList;
+      if (!cls) return;
+      if (cls.contains('sp-new-input')) {
+        if (event.key === 'Enter') { event.preventDefault(); addNew(); }
+        else if (event.key === 'Escape') { adding = false; render(true); }
+      } else if (cls.contains('sp-live-input')) {
+        if (event.key === 'Enter') { event.preventDefault(); saveNote(); }
+        else if (event.key === 'Escape') { editing = null; render(true); }
+      }
+    }
+
+    return { render };
+  })();
 
   let hecho = null; // { run, plantId, startedAt, endedAt, rows: [{...passage, rating, note}] }
 
@@ -558,12 +775,33 @@
     if (anchor) anchor.insertAdjacentElement('afterend', section);
     else body.insertBefore(section, body.firstChild);
     section.addEventListener('click', event => {
-      const btn = event.target.closest('button[data-sp-rate]');
+      const btn = event.target.closest('button');
       if (!btn || !hecho) return;
+      const act = btn.dataset.spAct;
+      if (act === 'bpm') {
+        const row = hecho.rows[Number(btn.dataset.spRow)];
+        const bpm = metronomeBpm();
+        if (row && bpm) { row.note = withBpm(row.note, bpm); renderHecho(); }
+        return;
+      }
+      if (act === 'add') { hecho.adding = true; renderHecho(); return; }
+      if (act === 'save') { hechoAddNew(); return; }
+      if (btn.dataset.spAddId) {
+        const found = hechoChoices().find(x => same(x.id, btn.dataset.spAddId));
+        if (found && !hecho.rows.some(x => same(x.id, found.id))) hecho.rows.push({ ...passageRef(found), rating: null, note: '' });
+        renderHecho();
+        return;
+      }
+      if (!btn.dataset.spRate) return;
       const row = hecho.rows[Number(btn.dataset.spRow)];
       if (!row) return;
       row.rating = row.rating === btn.dataset.spRate ? null : btn.dataset.spRate;
       renderHecho();
+    });
+    section.addEventListener('keydown', event => {
+      if (!event.target.classList || !event.target.classList.contains('sp-new-input') || !hecho) return;
+      if (event.key === 'Enter') { event.preventDefault(); hechoAddNew(); }
+      else if (event.key === 'Escape') { hecho.adding = false; renderHecho(); }
     });
     section.addEventListener('input', event => {
       const input = event.target.closest('input[data-sp-note]');
@@ -577,16 +815,56 @@
   function renderHecho() {
     const section = ensureHechoSection();
     if (!section) return;
-    if (!hecho || !hecho.rows.length) { section.hidden = true; section.replaceChildren(); return; }
+    if (!hecho) { section.hidden = true; section.replaceChildren(); return; }
+    // Lo escrito a medio teclear no se pierde al repintar.
+    section.querySelectorAll('input[data-sp-note]').forEach(input => {
+      const row = hecho.rows[Number(input.dataset.spNote)];
+      if (row) row.note = input.value;
+    });
+    const extra = hechoChoices().filter(x => !hecho.rows.some(r => same(r.id, x.id)));
+    const t = hecho.run;
+    if (!hecho.rows.length && !extra.length && !t) { section.hidden = true; section.replaceChildren(); return; }
     section.hidden = false;
-    section.innerHTML = '<div class="sp-hecho-label">¿Qué tal salió?</div>' + hecho.rows.map((row, i) =>
+    const bpm = metronomeBpm();
+    const rows = hecho.rows.map((row, i) =>
       '<div class="sp-hecho-row">' +
         '<strong class="sp-hecho-name">' + esc(row.name) + '</strong>' +
         '<div class="sp-rates" role="group" aria-label="' + esc('Cómo salió ' + row.name) + '">' +
           RATINGS.map(r => '<button type="button" class="sp-rate is-' + r.id + (row.rating === r.id ? ' is-on' : '') + '" aria-pressed="' + (row.rating === r.id) + '" data-sp-row="' + i + '" data-sp-rate="' + r.id + '">' + r.label + '</button>').join('') +
         '</div>' +
-        '<input type="text" class="sp-note" data-sp-note="' + i + '" maxlength="300" placeholder="Algo que anotar (opcional)" value="' + esc(row.note || '') + '">' +
+        '<div class="sp-hecho-note">' +
+          '<input type="text" class="sp-note" data-sp-note="' + i + '" maxlength="300" placeholder="Algo que anotar, p. ej. sale limpio a ♩=120" value="' + esc(row.note || '') + '">' +
+          (bpm ? '<button type="button" class="sp-bpm" data-sp-act="bpm" data-sp-row="' + i + '" aria-label="' + esc('Añadir el tempo del metrónomo a ' + row.name) + '">♩ ' + bpm + '</button>' : '') +
+        '</div>' +
       '</div>').join('');
+    const add = hecho.adding
+      ? '<span class="sp-new"><input type="text" class="sp-new-input" maxlength="80" placeholder="Nombre del pasaje" aria-label="Nombre del pasaje nuevo" enterkeyhint="done"><button type="button" class="sp-new-ok" data-sp-act="save">OK</button></span>'
+      : '<button type="button" class="sp-chip sp-add" data-sp-act="add" aria-label="Añadir un pasaje nuevo">＋ ' + (extra.length ? 'Nuevo' : 'Pasaje') + '</button>';
+    const picker = '<div class="sp-chips sp-hecho-add">' +
+      extra.map(x => '<button type="button" class="sp-chip" data-sp-add-id="' + esc(x.id) + '" aria-label="' + esc('Añadir ' + x.name) + '">＋ ' + esc(x.name) + '</button>').join('') + add + '</div>';
+    section.innerHTML = '<div class="sp-hecho-label">' + (hecho.rows.length ? '¿Qué tal salieron los pasajes?' : '¿Trabajaste algún pasaje?') + '</div>' + rows +
+      (hecho.rows.length ? '<div class="sp-hecho-sub">¿Otro pasaje?</div>' : '') + picker;
+    if (hecho.adding) { const input = section.querySelector('.sp-new-input'); if (input) setTimeout(() => input.focus(), 30); }
+  }
+
+  // Pasajes que se pueden añadir al terminar: los de la obra y movimiento de la sesión.
+  function hechoChoices() {
+    if (!hecho || !hecho.run || !hecho.run.obraId) return [];
+    return choices(appDb(), { obraId: hecho.run.obraId, movId: hecho.run.movId || null });
+  }
+
+  function hechoAddNew() {
+    const section = doc.getElementById('hechoSessionPassages');
+    const input = section && section.querySelector('.sp-new-input');
+    const name = input ? input.value : '';
+    const S = Sections();
+    hecho.adding = false;
+    if (!S || !hecho.run || !String(name).trim()) { renderHecho(); return; }
+    const created = S.register(appDb(), hecho.run.obraId, name, new Date(), hecho.run.movId || null);
+    if (!created) { toast('Ese nombre ya existe en otro movimiento'); renderHecho(); return; }
+    if (!hecho.rows.some(x => same(x.id, created.id))) hecho.rows.push({ ...passageRef(created), rating: null, note: '' });
+    persist();
+    renderHecho();
   }
 
   function openHecho(planId, opts) {
@@ -596,7 +874,7 @@
       const run = readJson(RUN_KEY);
       let pending = null;
       try { pending = typeof sessionAggregate !== 'undefined' && sessionAggregate[planId] ? sessionAggregate[planId]._pendingTimes : null; } catch (e) {}
-      if (run && pending && pending.runId && same(run.runId, pending.runId) && Array.isArray(run.passages) && run.passages.length) {
+      if (run && pending && pending.runId && same(run.runId, pending.runId) && run.obraId) {
         const database = appDb();
         const plant = (database && database.sessionPlants || []).find(p => p && same(p.runId, run.runId)) || null;
         hecho = {
@@ -604,7 +882,9 @@
           plantId: plant ? plant.id : null,
           startedAt: pending.startedAt || (plant && plant.startedAt) || null,
           endedAt: pending.endedAt || (plant && plant.endedAt) || null,
-          rows: run.passages.map(p => ({ ...p, rating: null, note: '' })),
+          // Lo apuntado durante la sesión sale ya escrito.
+          rows: (Array.isArray(run.passages) ? run.passages : []).map(p => ({ ...p, rating: null, note: p.note || '' })),
+          adding: false,
         };
       }
     }
@@ -664,6 +944,7 @@
           passageName: passage.name,
           difficulty: passage.difficulty == null ? null : Number(passage.difficulty),
           score: rating.score,
+          ...(bpmFrom(r.note) ? { bpm: bpmFrom(r.note) } : {}),
           recordedAt: stamp.toISOString(),
           sessionStartedAt: data.startedAt || null,
           runId: data.run.runId,
@@ -673,6 +954,39 @@
       });
     }
     return id;
+  }
+
+  // Sesión que termina sin «Sesión completada» (muy corta, o todo fue pase):
+  // lo apuntado durante la sesión se guarda igual en el diario.
+  function flushRun(st) {
+    const r = readJson(RUN_KEY);
+    if (!st || !r || !same(r.runId, st.runId) || !Array.isArray(r.passages) || !r.passages.length) return null;
+    const now = new Date();
+    const id = saveHecho(appDb(), {
+      run: r,
+      plantId: null,
+      startedAt: st.startTs ? new Date(st.startTs).toISOString() : null,
+      endedAt: now.toISOString(),
+      rows: r.passages.map(p => ({ ...p, rating: null, note: p.note || '' })),
+    }, now);
+    writeJson(RUN_KEY, null);
+    if (id) { persist(); toast('Pasajes guardados en el diario'); }
+    return id;
+  }
+
+  function flushShortRun(expectedRunId) {
+    const st = cronoState();
+    if (!st || !st.state || st.state === 'idle' || st.isRest || !st.runId) return;
+    if (expectedRunId && !same(expectedRunId, st.runId)) return;
+    let minMin = 10;
+    try { if (typeof CRONO_MIN_MIN !== 'undefined') minMin = CRONO_MIN_MIN; } catch (e) {}
+    let ms = 0;
+    try { ms = Number(root.cronoEffectiveElapsedMs()) || 0; } catch (e) { return; }
+    if (ms >= minMin * 60000) return;
+    // Con un pase apuntado, la ventana del pase va primero (y luego afterPase).
+    const p = Pase.read();
+    if (p && p.runId && same(p.runId, st.runId)) return;
+    flushRun(st);
   }
 
   function closeHecho(save) {
@@ -708,6 +1022,8 @@
   function init() {
     if (!doc) return;
     wrap('cronoStart', () => { rememberRun(); Pase.onStart(); });
+    // Antes que el del pase: así este se mira solo cuando de verdad se termina.
+    wrap('cronoFinish', null, flushShortRun);
     Pase.install();
     wrap('openHechoDatos', (planId, minPlan, opts) => openHecho(planId, opts));
     // Antes del original: la ventana se cierra y su estado se limpia dentro.
@@ -726,5 +1042,5 @@
     else init();
   }
 
-  return { RATINGS, SOURCE, PICK_KEY, RUN_KEY, PASE_KEY, splitMinutes, pasePlan: () => Pase.read(), openPasePlanner: () => Pase.openPlanner(), choices, lastEntry, defaultIds, noteText, saveHecho, render: () => renderRow(true), picked: () => picked.slice() };
+  return { RATINGS, SOURCE, PICK_KEY, RUN_KEY, PASE_KEY, splitMinutes, bpmFrom, withBpm, renderLive: () => Live.render(true), pasePlan: () => Pase.read(), openPasePlanner: () => Pase.openPlanner(), choices, lastEntry, defaultIds, noteText, saveHecho, render: () => renderRow(true), picked: () => picked.slice() };
 });

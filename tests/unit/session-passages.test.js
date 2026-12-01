@@ -50,4 +50,13 @@ describe('pasajes de la sesión', () => {
   it('formats the note text', () => {
     expect(P.noteText([{ name: 'A', rating: 'mal' }, { name: 'B', note: 'solo texto' }, { name: 'C' }])).toBe('[[A]]\nMal\n[[B]]\nsolo texto\n[[C]]');
   });
+
+  it('reads and writes the tempo as ♩=bpm', () => {
+    expect(P.bpmFrom('sale limpio ♩=126')).toBe(126);
+    expect(P.bpmFrom('♩ 90 con pedal')).toBe(90);
+    expect(P.bpmFrom('sin tempo')).toBe(null);
+    expect(P.withBpm('', 80)).toBe('♩=80');
+    expect(P.withBpm('sale limpio', 80)).toBe('sale limpio ♩=80');
+    expect(P.withBpm('sale limpio ♩=80', 96)).toBe('sale limpio ♩=96');
+  });
 });
