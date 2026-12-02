@@ -135,3 +135,69 @@ test('a pase can be added once the crono is running', async ({ page }) => {
   await page.evaluate(() => { crono.startTs = Date.now() - 31 * 60000; cronoSaveState(); cronoFinish(crono.runId); });
   await expect(page.locator('#cronoPaseModalTitle')).toHaveText('¿Cómo ha salido el pase?');
 });
+
+// v547: la nota final va al diario debajo de los pasajes (sin repetirse), no
+// pasa a la sesión siguiente, y «Sesión completada» dice que el pase se guardó.
+test('final note goes under the passages, does not leak, and the saved pase is shown', async ({ page }) => {
+  await boot(page);
+  await plant(page);
+  const live = page.locator('#cronoPassageLive');
+  await live.getByRole('button', { name: 'Octavas' }).click();
+  await live.getByRole('button', { name: 'Apuntar un pase en esta sesión' }).click();
+  await page.locator('#cronoPaseContinueBtn').click();
+  await expect(page.locator('.crono-run-drawer-tab', { hasText: 'Pase +' })).toHaveCount(0);
+  await page.evaluate(() => { crono.startTs = Date.now() - 31 * 60000; cronoSaveState(); cronoFinish(crono.runId); });
+  await expect(page.locator('#cronoPaseModalTitle')).toHaveText('¿Cómo ha salido el pase?');
+  await page.evaluate(() => {
+    const dur = document.querySelector('#modalCronoPaseRapido input[type=number]');
+    dur.value = 5; dur.dispatchEvent(new Event('input', { bubbles: true })); dur.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await page.locator('#modalCronoPaseRapido').getByRole('button', { name: 'Guardar pases' }).click();
+  const section = page.locator('#hechoSessionPassages');
+  await expect(page.locator('#hechoSessionPase')).toContainText('Pase guardado · Solo', { timeout: 8000 });
+  await expect(page.locator('#hechoPassOccurredSection')).toBeHidden();
+  await expect(page.locator('#modalHechoDatos .hecho-note-section .hecho-field-label')).toContainText('debajo de los pasajes');
+  await section.locator('.sp-note').nth(0).fill('a ♩=100');
+  await page.locator('#hechoNota').fill('La mano izquierda va mejor.');
+  await page.locator('#modalHechoDatos').getByRole('button', { name: 'Hecho', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (db.dailyJournalEntries.find(x => x.source === 'crono-passages') || {}).text))
+    .toBe('[[Octavas]]\na ♩=100\nLa mano izquierda va mejor.');
+  const notes = await page.evaluate(() => {
+    const n = new Date(), p = x => String(x).padStart(2, '0');
+    const d = Diario.day(db, n.getFullYear() + '-' + p(n.getMonth() + 1) + '-' + p(n.getDate()));
+    return d.items.filter(i => i.kind === 'study').flatMap(i => i.cronoNotes.map(n => n.text));
+  });
+  expect(notes).not.toContain('La mano izquierda va mejor.');
+
+  // Sesión siguiente: nada de lo escrito antes vuelve a salir.
+  await plant(page);
+  await live.getByRole('button', { name: 'Trinos' }).click();
+  await page.evaluate(() => { crono.startTs = Date.now() - 31 * 60000; cronoSaveState(); cronoFinish(crono.runId); });
+  await expect(section).toBeVisible({ timeout: 8000 });
+  await expect(page.locator('#hechoSessionPase')).toBeHidden();
+  const values = await section.locator('.sp-note').evaluateAll(els => els.map(e => e.value));
+  expect(values.every(v => !v.includes('♩=100'))).toBe(true);
+});
+
+// v547: cronómetro minimalista. Taxímetro opcional y solidez como raya + cifra.
+test('the taxímetro can be hidden and solidity is a bare line with its number', async ({ page }) => {
+  await boot(page);
+  await page.evaluate(() => { document.getElementById('cronoObraSelect').value = 'mov::w::m1'; cronoUpdateStartBtn(); renderCronoTargetSolidity(); });
+  await expect(page.locator('#cronoPianoGoalIdle')).toBeVisible();
+  await page.evaluate(() => openSettings());
+  await page.locator('#taximetroToggleBtn').click();
+  await expect(page.locator('#taximetroToggleBtn')).toHaveAttribute('aria-checked', 'false');
+  await page.evaluate(() => showView('cronometro'));
+  await expect(page.locator('#cronoPianoGoalIdle')).toBeHidden();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await ready(page);
+  await expect(page.locator('#cronoPianoGoalIdle')).toBeHidden();
+
+  await page.evaluate(() => { document.getElementById('cronoObraSelect').value = 'mov::w::m1'; cronoUpdateStartBtn(); renderCronoTargetSolidity(); });
+  const card = page.locator('#cronoTargetSolidity');
+  await expect(card).toBeVisible();
+  await expect(page.locator('#cronoTargetSolidityTitle')).toBeHidden();
+  await expect(card.locator('.sm-num')).toHaveText('50');
+  await page.locator('#cronoTargetSoliditySlider').evaluate(el => { el.value = 80; el.dispatchEvent(new Event('input', { bubbles: true })); });
+  await expect(card.locator('.sm-num')).not.toHaveText('50');
+});

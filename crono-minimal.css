@@ -1,0 +1,56 @@
+/* Cronómetro minimalista (v547). Ver crono-minimal.js. */
+
+/* Taxímetro apagado en Ajustes. */
+html.sin-taximetro:not(#cm):not(#cm) #view-cronometro :is(#cronoPianoMoney, #cronoPianoGoalIdle) { display: none !important; }
+
+/* Solidez mínima: raya + flecha + cifra. */
+
+/* Cronómetro: sin título de la obra, escala, guía ni «Último valor». */
+html.solidez-minima:not(#cm):not(#cm) #view-cronometro #cronoTargetSolidity > header,
+html.solidez-minima:not(#cm):not(#cm) #view-cronometro #cronoTargetSolidity > .crono-target-solidity-guide,
+html.solidez-minima:not(#cm):not(#cm) #view-cronometro #cronoTargetSolidityPrevious { display: none !important; }
+html.solidez-minima:not(#cm):not(#cm) #view-cronometro #cronoTargetSolidity {
+  padding: 4px 14px 2px !important; background: transparent !important; border: 0 !important; box-shadow: none !important;
+}
+html.solidez-minima:not(#cm):not(#cm) #view-cronometro #cronoTargetSolidity > footer { justify-content: flex-end !important; min-height: 0 !important; }
+html.solidez-minima:not(#cm):not(#cm) #view-cronometro #cronoTargetSolidityPending:not(.is-pending) { display: none !important; }
+
+/* «Sesión completada»: sin guías ni escala; queda «¿Cómo quedó?» y la raya. */
+html.solidez-minima:not(#cm):not(#cm) #hechoSolidezSection :is(#hechoSolidezPrevious, #hechoRatingGuide, #solidityGuideHechoV3,
+  .pase-liquid-readout, .pase-liquid-guide-layer, .pase-liquid-scale-note) { display: none !important; }
+html.solidez-minima:not(#cm):not(#cm) #hechoSolidezSection { gap: 2px !important; }
+
+/* La raya. */
+html.solidez-minima:not(#cm):not(#cm) .pase-liquid-meter.sm-meter {
+  position: relative !important; height: 40px !important; min-height: 0 !important; margin: 2px 0 !important;
+  background: none !important; border: 0 !important; box-shadow: none !important; overflow: visible !important;
+}
+html.solidez-minima:not(#cm):not(#cm) .sm-meter .pase-liquid-reservoir {
+  position: absolute !important; inset: auto 2px 13px 2px !important; height: 2px !important; min-height: 0 !important;
+  border: 0 !important; border-radius: 2px !important; box-shadow: none !important; overflow: visible !important;
+  background: var(--border2, var(--border, #d6d6dc)) !important; filter: none !important;
+}
+html.solidez-minima:not(#cm):not(#cm) .sm-meter :is(.pase-liquid-fill, .pase-liquid-glint) { display: none !important; }
+/* La flecha, bajo la raya, apuntando a ella. */
+html.solidez-minima:not(#cm):not(#cm) .sm-meter .pase-liquid-orb {
+  position: absolute !important; display: block !important; top: 5px !important; bottom: auto !important;
+  left: calc(var(--pase-fill) - 6px) !important; width: 0 !important; height: 0 !important;
+  border-left: 6px solid transparent !important; border-right: 6px solid transparent !important;
+  border-bottom: 8px solid var(--text, #1d1d1f) !important; border-top: 0 !important; border-radius: 0 !important;
+  background: none !important; box-shadow: none !important; animation: none !important; transform: none !important; filter: none !important;
+}
+/* La cifra, encima de la raya. */
+html.solidez-minima:not(#cm):not(#cm) .sm-meter .sm-num {
+  position: absolute; top: 0; left: clamp(0px, calc(var(--pase-fill) - 14px), calc(100% - 28px)); width: 28px;
+  text-align: center; font: 750 13px/1 var(--font-ui, system-ui, sans-serif); font-variant-numeric: tabular-nums;
+  color: var(--text, #1d1d1f); pointer-events: none;
+}
+html.solidez-minima:not(#cm):not(#cm) .sm-meter.sm-unset .sm-num,
+html.solidez-minima:not(#cm):not(#cm) .sm-meter.sm-unset .pase-liquid-orb { opacity: .4; }
+/* El control sigue siendo el input de siempre, invisible y encima. */
+html.solidez-minima:not(#cm):not(#cm) .sm-meter .pase-liquid-input {
+  position: absolute !important; inset: 0 !important; width: 100% !important; height: 100% !important; margin: 0 !important; opacity: 0 !important; z-index: 2 !important;
+}
+html.solidez-minima:not(#cm):not(#cm) #view-cronometro #cronoTargetSolidity::before {
+  content: 'Solidez'; display: block; font: 650 10.5px/1.2 var(--font-ui, system-ui, sans-serif); letter-spacing: .06em; text-transform: uppercase; color: var(--text3, #8a8a90);
+}

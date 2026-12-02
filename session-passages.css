@@ -24,6 +24,8 @@
 /* Ventana «Sesión completada» */
 .sp-hecho { display: grid; gap: 10px; margin: 14px 0 6px; }
 .sp-hecho[hidden] { display: none; }
+.sp-hecho-pase { display: grid; gap: 2px; padding: 10px 12px; border-radius: 14px; font-size: 15px; font-weight: 700; color: var(--text); background: color-mix(in srgb, #3f8f5f 12%, var(--bg)); border: 1px solid color-mix(in srgb, #3f8f5f 35%, var(--border)); }
+.sp-hecho-pase span { font-size: 12.5px; font-weight: 500; color: var(--text2, var(--text3)); }
 .sp-hecho-label { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text3); }
 .sp-hecho-row { display: grid; gap: 8px; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--border); background: var(--bg2, var(--bg)); }
 .sp-hecho-name { font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
@@ -75,3 +77,9 @@
 @media (orientation: landscape) and (max-height: 500px) {
   #cronoPassageLive .sp-chip { min-height: 34px; padding: 4px 12px; font-size: 13px; }
 }
+/* v547: si el pase ya se guardó al terminar, no se vuelve a preguntar en «Sesión completada». */
+#modalHechoDatos.sp-pase-saved #hechoPassOccurredSection { display: none !important; }
+/* v547: los pasajes, justo encima de la nota final (el cuerpo es flex con order). */
+#modalHechoDatos .hecho-modal-body > #hechoSessionPassages { order: 6; }
+#modalHechoDatos .hecho-modal-body > #hechoSessionPase { order: 3; margin: 2px 0 10px; }
+#hechoSessionPase[hidden] { display: none !important; }

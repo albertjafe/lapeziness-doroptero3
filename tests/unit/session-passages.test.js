@@ -49,6 +49,9 @@ describe('pasajes de la sesión', () => {
 
   it('formats the note text', () => {
     expect(P.noteText([{ name: 'A', rating: 'mal' }, { name: 'B', note: 'solo texto' }, { name: 'C' }])).toBe('[[A]]\nMal\n[[B]]\nsolo texto\n[[C]]');
+    // v547: la nota final de la sesión va debajo de los pasajes; sin pasajes no hay entrada.
+    expect(P.noteText([{ name: 'A', rating: 'bien', note: '♩=90' }], '  Mejor la izquierda. ')).toBe('[[A]]\nBien: ♩=90\nMejor la izquierda.');
+    expect(P.noteText([], 'Solo nota')).toBe('');
   });
 
   it('reads and writes the tempo as ♩=bpm', () => {

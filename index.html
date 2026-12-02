@@ -43,7 +43,7 @@
 <link rel="stylesheet" href="effort-incentives.css?v=440">
 <link rel="stylesheet" href="habits-page.css?v=538">
 <link rel="stylesheet" href="habit-hub.css?v=542">
-<link rel="stylesheet" href="session-passages.css?v=546">
+<link rel="stylesheet" href="session-passages.css?v=547">
 <link rel="stylesheet" href="tasks-today.css?v=518">
 <link rel="stylesheet" href="study-journey.css?v=476">
 <link rel="preload" href="fonts/kalam-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -55,6 +55,7 @@
 <link rel="stylesheet" href="study-time-breakdown.css?v=424">
 <link rel="stylesheet" href="manual-study-activity.css?v=429">
 <link rel="stylesheet" href="obra-select-picker.css?v=468">
+<link rel="stylesheet" href="crono-minimal.css?v=547">
 </head>
 <body>
 
@@ -465,7 +466,6 @@
           <button type="button" class="crono-run-drawer-tab crono-idle-drawer-tab crono-metronome-tab" data-tab="metronomo" role="tab" aria-label="Metrónomo" aria-selected="false" onclick="cronoSetIdleDrawerTab('metronomo')">
             <svg class="crono-metronome-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16"/><path d="M6 20 12 4l6 16"/><path d="M12 7v8"/><circle cx="12" cy="17.5" r="1.6"/></svg><span class="crono-metronome-tab-label">Metrónomo</span>
           </button>
-          <button type="button" class="crono-run-drawer-tab crono-drawer-pase-action" data-action="pase" role="button" onclick="openCronoPaseRapido()">Pase +</button>
         </div>
 
         <div class="crono-run-drawer-panels crono-idle-drawer-panels">
@@ -579,7 +579,6 @@
         <button type="button" class="crono-run-drawer-tab crono-metronome-tab" data-tab="metronomo" role="tab" aria-label="Metrónomo" aria-selected="false" onclick="cronoSetRunDrawerTab('metronomo')">
           <svg class="crono-metronome-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16"/><path d="M6 20 12 4l6 16"/><path d="M12 7v8"/><circle cx="12" cy="17.5" r="1.6"/></svg><span class="crono-metronome-tab-label">Metrónomo</span>
         </button>
-        <button type="button" class="crono-run-drawer-tab" data-action="pase" role="button" onclick="openCronoPaseRapido()">Pase +</button>
       </div>
 
       <div class="crono-run-drawer-panels">
@@ -1235,6 +1234,11 @@
             <span class="st-ico" style="--c:#8a63c7"><svg viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M3 9v6M21 9v6"/></svg></span>
             <span class="st-label"><b>Vibración</b><small>Al marcar, terminar y en avisos.</small></span>
             <div class="st-ctl"><button class="haptics-toggle st-switch" id="hapticsToggleBtn" role="switch" aria-checked="true" aria-label="Vibración" onclick="toggleHaptics()" title="Activar/desactivar vibración"><span class="haptics-toggle-knob"></span></button></div>
+          </div>
+          <div class="st-row">
+            <span class="st-ico" style="--c:#3f8f5f"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="7"/><path d="M12 9v4l2.5 1.5M9 3h6"/></svg></span>
+            <span class="st-label"><b>Taxímetro en el cronómetro</b><small>La hucha con los euros mientras estudias. Apágalo para un cronómetro más limpio.</small></span>
+            <div class="st-ctl"><button class="haptics-toggle st-switch" id="taximetroToggleBtn" role="switch" aria-checked="true" aria-label="Taxímetro en el cronómetro" onclick="CronoMinimal.toggleTaximetro()" title="Mostrar u ocultar el taxímetro"><span class="haptics-toggle-knob"></span></button></div>
           </div>
         </div>
       </section>
@@ -2611,7 +2615,7 @@
 <script src="push-client.js?v=530"></script>
 <script src="crono-state-store.js?v=397"></script>
 <script src="study-edit.js?v=505"></script>
-<script src="app.js?v=546"></script>
+<script src="app.js?v=547"></script>
 <script src="manual-study-activity.js?v=511"></script>
 <script src="chamber-factor-migration.js?v=430"></script>
 <script src="obra-grouping-migration.js?v=515"></script>
@@ -2645,8 +2649,9 @@
 <script src="habit-hub.js?v=542"></script>
 <script src="study-journey.js?v=476"></script>
 <script src="diario-sections.js?v=537"></script>
-<script src="diario.js?v=543"></script>
-<script src="session-passages.js?v=546"></script>
+<script src="diario.js?v=547"></script>
+<script src="session-passages.js?v=547"></script>
+<script src="crono-minimal.js?v=547"></script>
 <script src="habits-page.js?v=538"></script>
 <script src="obra-select-picker.js?v=468"></script>
 <script src="effort-incentives-ui.js?v=513"></script>

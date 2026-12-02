@@ -78,8 +78,9 @@
     return t ? t + ' ' + tag : tag;
   }
 
-  // Texto de la nota: una sección por pasaje, con «Bien: lo escrito».
-  function noteText(rows) {
+  // Texto de la nota: una sección por pasaje, con «Bien: lo escrito». La nota
+  // final de la sesión (lo dictado al terminar) va debajo de los pasajes (v547).
+  function noteText(rows, finalNote) {
     const lines = [];
     for (const row of rows) {
       const S = Sections();
@@ -92,6 +93,8 @@
       else if (rating) lines.push(rating.label);
       else if (note) lines.push(note);
     }
+    const extra = String(finalNote || '').trim();
+    if (lines.length && extra) lines.push(extra);
     return lines.join('\n');
   }
 
@@ -519,9 +522,11 @@
       if (typeof confirm === 'function' && !confirm.__sessionPase) {
         const w = function () {
           const run = finishRun;
+          const plan = read();
           const r = confirm.apply(this, arguments);
           const draft = getDraft();
           if (run && Array.isArray(draft) && !draft.length) {
+            savedPase = { runId: run, tipo: getTipo(), names: plan ? plan.items.map(i => i.name) : [] };
             finishRun = null;
             writeJson(PASE_KEY, null);
             afterPase(run);
@@ -759,7 +764,9 @@
     return { render };
   })();
 
-  let hecho = null; // { run, plantId, startedAt, endedAt, rows: [{...passage, rating, note}] }
+  let hecho = null; // { run, plantId, startedAt, endedAt, rows: [{...passage, rating, note}], pase }
+  // Último pase guardado al terminar una sesión: se enseña en «Sesión completada».
+  let savedPase = null;
 
   function ensureHechoSection() {
     if (!doc) return null;
@@ -771,9 +778,10 @@
     section.id = 'hechoSessionPassages';
     section.className = 'sp-hecho';
     section.hidden = true;
-    const anchor = body.querySelector('.hecho-save-summary');
-    if (anchor) anchor.insertAdjacentElement('afterend', section);
-    else body.insertBefore(section, body.firstChild);
+    // v547: justo encima de la nota final, que se escribe debajo de los pasajes.
+    const anchor = body.querySelector('.hecho-note-section');
+    if (anchor) body.insertBefore(section, anchor);
+    else body.appendChild(section);
     section.addEventListener('click', event => {
       const btn = event.target.closest('button');
       if (!btn || !hecho) return;
@@ -815,7 +823,9 @@
   function renderHecho() {
     const section = ensureHechoSection();
     if (!section) return;
-    if (!hecho) { section.hidden = true; section.replaceChildren(); return; }
+    const modal = doc.getElementById('modalHechoDatos');
+    if (modal) modal.classList.toggle('sp-pase-saved', !!(hecho && hecho.pase));
+    if (!hecho) { section.hidden = true; section.replaceChildren(); noteLabel(false); paseNotice(''); return; }
     // Lo escrito a medio teclear no se pierde al repintar.
     section.querySelectorAll('input[data-sp-note]').forEach(input => {
       const row = hecho.rows[Number(input.dataset.spNote)];
@@ -823,7 +833,11 @@
     });
     const extra = hechoChoices().filter(x => !hecho.rows.some(r => same(r.id, x.id)));
     const t = hecho.run;
-    if (!hecho.rows.length && !extra.length && !t) { section.hidden = true; section.replaceChildren(); return; }
+    if (!hecho.rows.length && !extra.length && !t) {
+      section.hidden = true; section.replaceChildren(); noteLabel(false);
+      paseNotice(hecho.pase ? paseHtml(hecho.pase) : '');
+      return;
+    }
     section.hidden = false;
     const bpm = metronomeBpm();
     const rows = hecho.rows.map((row, i) =>
@@ -842,9 +856,44 @@
       : '<button type="button" class="sp-chip sp-add" data-sp-act="add" aria-label="Añadir un pasaje nuevo">＋ ' + (extra.length ? 'Nuevo' : 'Pasaje') + '</button>';
     const picker = '<div class="sp-chips sp-hecho-add">' +
       extra.map(x => '<button type="button" class="sp-chip" data-sp-add-id="' + esc(x.id) + '" aria-label="' + esc('Añadir ' + x.name) + '">＋ ' + esc(x.name) + '</button>').join('') + add + '</div>';
+    const pase = hecho.pase ? paseHtml(hecho.pase) : '';
+    paseNotice(pase);
     section.innerHTML = '<div class="sp-hecho-label">' + (hecho.rows.length ? '¿Qué tal salieron los pasajes?' : '¿Trabajaste algún pasaje?') + '</div>' + rows +
       (hecho.rows.length ? '<div class="sp-hecho-sub">¿Otro pasaje?</div>' : '') + picker;
+    noteLabel(hecho.rows.length > 0);
     if (hecho.adding) { const input = section.querySelector('.sp-new-input'); if (input) setTimeout(() => input.focus(), 30); }
+  }
+
+  function paseHtml(p) {
+    return '🎭 Pase guardado · ' + esc(tipoLabel(p.tipo)) + (p.names.length ? ' · ' + esc(p.names.join(', ')) : '') +
+      '<span>Lo tienes en el diario y en el historial de pases.</span>';
+  }
+
+  // Aviso arriba, junto a «X min guardados», de que el pase ya está guardado.
+  function paseNotice(html) {
+    if (!doc) return;
+    let el = doc.getElementById('hechoSessionPase');
+    if (!el) {
+      if (!html) return;
+      const body = doc.querySelector('#modalHechoDatos .hecho-modal-body');
+      if (!body) return;
+      el = doc.createElement('div');
+      el.id = 'hechoSessionPase';
+      el.className = 'sp-hecho-pase';
+      el.setAttribute('role', 'status');
+      const summary = body.querySelector('.hecho-save-summary');
+      if (summary) summary.insertAdjacentElement('afterend', el);
+      else body.insertBefore(el, body.firstChild);
+    }
+    el.hidden = !html;
+    el.innerHTML = html || '';
+  }
+
+  // Qué pasa con la nota final: siempre va al diario; con pasajes, debajo de ellos.
+  function noteLabel(withPassages) {
+    const label = doc && doc.querySelector('#modalHechoDatos .hecho-note-section .hecho-field-label');
+    if (!label) return;
+    label.innerHTML = 'Nota final <span>' + (withPassages ? 'va al diario, debajo de los pasajes' : 'va al diario') + '</span>';
   }
 
   // Pasajes que se pueden añadir al terminar: los de la obra y movimiento de la sesión.
@@ -869,6 +918,9 @@
 
   function openHecho(planId, opts) {
     hecho = null;
+    // Nada de la sesión anterior (renderHecho conserva lo tecleado al repintar).
+    const old = doc && doc.getElementById('hechoSessionPassages');
+    if (old) old.replaceChildren();
     const o = opts || {};
     if (o.subSession && !o.editMode) {
       const run = readJson(RUN_KEY);
@@ -885,6 +937,7 @@
           // Lo apuntado durante la sesión sale ya escrito.
           rows: (Array.isArray(run.passages) ? run.passages : []).map(p => ({ ...p, rating: null, note: p.note || '' })),
           adding: false,
+          pase: savedPase && same(savedPase.runId, run.runId) ? savedPase : null,
         };
       }
     }
@@ -908,7 +961,7 @@
     const stamp = (now || new Date());
     const startMs = Date.parse(data.startedAt || '') || stamp.getTime();
     const endMs = Date.parse(data.endedAt || '') || null;
-    const text = noteText(data.rows);
+    const text = noteText(data.rows, data.finalNote);
     if (!text) return null;
     const refs = data.rows.map(r => ({ id: r.id, kind: r.kind, name: S.clean(r.name), obraId: r.obraId, ...(r.movId ? { movId: r.movId } : {}) }));
     const id = D.write(database, {
@@ -992,9 +1045,13 @@
   function closeHecho(save) {
     const data = hecho;
     hecho = null;
+    // Se vacía ya: si no, lo escrito aquí volvía a salir en la sesión siguiente.
+    renderHecho();
     if (!data) return;
     writeJson(RUN_KEY, null);
     if (save !== true) return;
+    const nota = doc && doc.getElementById('hechoNota');
+    data.finalNote = nota ? nota.value : '';
     const database = appDb();
     if (!saveHecho(database, data, new Date())) return;
     // Lo elegido queda como punto de partida de la próxima sesión.

@@ -157,7 +157,8 @@ describe('quality wiring', () => {
     const app = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
     const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 
-    expect(html).toContain('data-action="pase" role="button" onclick="openCronoPaseRapido()"');
+    // v547: un solo botón de pase, el de la fila de la sesión (session-passages.js).
+    expect(html).not.toContain('>Pase +</button>');
     expect(html).toContain('id="cronoPaseComment"');
     expect(app).toContain('function cronoPaseCurrentSelection()');
     expect(app).toContain('if (current) cronoPaseDraft.push(current);');

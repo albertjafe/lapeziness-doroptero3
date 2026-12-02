@@ -239,6 +239,13 @@
         if (item) item.entries.push(entry);
         else general.push(entry);
       });
+    // v547: la nota final de una sesión con pasajes ya está en su entrada,
+    // debajo de los pasajes; no se repite arriba como nota del cronómetro.
+    items.forEach(item => {
+      if (!item.entries.length) return;
+      const texts = item.entries.map(e => String(e.text || ''));
+      item.cronoNotes = item.cronoNotes.filter(n => !texts.some(t => t.includes(n.text)));
+    });
     return { key, items, general };
   }
 
