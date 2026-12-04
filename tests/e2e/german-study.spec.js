@@ -127,7 +127,7 @@ test('one example on the card and the rest, with a note, in «Más ejemplos ›�
   await expect(page.locator('#dkCardForm [name="example"]')).toHaveValue('Ich habe mich an das Wetter gewöhnt.');
   await page.locator('#dkCardForm [name="note"]').fill('');
   await page.locator('#dkCardForm [type="submit"]').click();
-  expect(await page.evaluate(() => db.deutschCards.cards[0].note)).toBe('');
+  await expect.poll(() => page.evaluate(() => db.deutschCards.cards[0].note)).toBe('');
   expect(errors).toEqual([]);
 });
 

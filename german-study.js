@@ -529,7 +529,9 @@
     el.hidden = false;
     doc.documentElement.classList.add('dk-sheet-open');
     const first = el.querySelector('[autofocus]');
-    if (first && !matchMedia('(pointer: coarse)').matches) setTimeout(() => first.focus(), 30);
+    // Solo si aún no se está escribiendo dentro de la hoja: con prisa, el foco
+    // diferido saltaba al primer campo y lo tecleado caía en otro sitio.
+    if (first && !matchMedia('(pointer: coarse)').matches) setTimeout(() => { if (!el.contains(doc.activeElement)) first.focus(); }, 30);
     return el;
   }
   function closeSheet() {
