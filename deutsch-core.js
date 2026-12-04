@@ -5,7 +5,7 @@
  *
  * Datos (db.deutschCards), todo con id para que la sincronización una registros:
  *   decks   {id, name, createdAt, updatedAt?, deletedAt?, legacyId?}
- *   cards   {id, deckId, front, back, extra?, hint?, example?, more?, note?, kind?:'cloze', ord?, seed?, suspended?, deletedAt?, createdAt, updatedAt?}
+ *   cards   {id, deckId, front, back, extra?, hint?, example?, more?, note?, known?: ms|0 («Ya la sé»), kind?:'cloze', ord?, seed?, suspended?, deletedAt?, createdAt, updatedAt?}
  *           example = una frase en alemán (sale en la tarjeta al dar la vuelta);
  *           more = más ejemplos, uno por línea «alemán | español» (texto, no lista:
  *           una lista sin id se duplicaría al editarla en la fusión); note = nota
@@ -446,7 +446,7 @@
           const cid = c.id || textCardId(name + (c.kind === 'cloze' ? '#c' + c.ord : ''), c.front, c.back);
           if (cardIds.has(cid)) { duplicates++; continue; }
           const card = { id: cid, deckId: id, front: c.front, back: c.back, createdAt: now };
-          for (const k of ['extra', 'hint', 'example', 'more', 'note', 'kind', 'ord', 'seed', 'suspended', 'tags']) if (c[k] !== undefined && c[k] !== '' && c[k] !== false) card[k] = c[k];
+          for (const k of ['extra', 'hint', 'example', 'more', 'note', 'known', 'kind', 'ord', 'seed', 'suspended', 'tags']) if (c[k] !== undefined && c[k] !== '' && c[k] !== false) card[k] = c[k];
           store.cards.push(card); cardIds.add(cid); added++;
         }
       }

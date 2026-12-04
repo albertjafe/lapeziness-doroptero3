@@ -131,6 +131,36 @@ test('one example on the card and the rest, with a note, in «Más ejemplos ›�
   expect(errors).toEqual([]);
 });
 
+test('«Ya la sé»: a new card leaves the queue from the review, and a deck list strikes known words', async ({ page }) => {
+  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  await prepare(page);
+  await pasteCards(page, 'der Hund - el perro\ndie Katze - el gato\ndas Pferd - el caballo', 'Goethe');
+  await page.locator('.dk-start').click();
+  await expect(page.locator('.dk-q')).toContainText('der Hund');
+  // Antes de dar la vuelta no hay botón; después sí (es nueva).
+  await expect(page.locator('.dk-know')).toHaveCount(0);
+  await page.keyboard.press('Space');
+  await page.locator('.dk-know').click();
+  await expect(page.locator('.dk-q')).toContainText('die Katze');
+  expect(await page.evaluate(() => db.deutschCards.cards.find(c => c.front === 'der Hund').known)).toBeGreaterThan(0);
+  // Deshacer la devuelve.
+  await page.locator('#dkToast .dk-toast-undo').click();
+  expect(await page.evaluate(() => db.deutschCards.cards.find(c => c.front === 'der Hund').known)).toBe(0);
+  await page.locator('[data-dk="close"]').first().click();
+  // Lista del mazo: tachar dos.
+  const deckId = await page.evaluate(() => db.deutschCards.decks.find(x => x.name === 'Goethe').id);
+  await page.locator(`[data-dk="deck-menu"][data-id="${deckId}"]`).first().click();
+  await page.locator('[data-dk="deck-list"]').click();
+  const rows = page.locator('#dkBrowseList .dk-hit-row');
+  await expect(rows).toHaveCount(3);
+  await rows.filter({ hasText: 'el gato' }).locator('.dk-known-toggle').click();
+  await expect(rows.filter({ hasText: 'el gato' })).toHaveClass(/is-known/);
+  await expect(rows.filter({ hasText: 'el gato' })).toContainText('Ya la sé');
+  // Solo queda el caballo (y el perro, devuelto) en la cola de nuevas.
+  expect(await page.evaluate(() => db.deutschCards.cards.filter(c => c.known).map(c => c.front))).toEqual(['die Katze']);
+  expect(errors).toEqual([]);
+});
+
 test('imports an Anki .apkg in the browser, keeps its progress and drops HTML', async ({ page }) => {
   await prepare(page);
   await importFile(page, 'deutsch.apkg', await apkg());

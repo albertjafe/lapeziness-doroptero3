@@ -69,7 +69,8 @@
     const cfg = K.config(s.settings, now);
     const decks = new Map(s.decks.filter(d => d && d.id && !d.deletedAt).map(d => [d.id, d]));
     const all = s.cards.filter(c => c && c.id && !c.deletedAt && decks.has(c.deckId));
-    const active = all.filter(c => !c.suspended);
+    // «Ya la sé» (known = fecha) sale de la cola igual que una suspendida.
+    const active = all.filter(c => !c.suspended && !c.known);
     const built = K.buildStates(all, s.reviews, cfg);
     model = { store: s, sig, cfg, day, decks, all, active, states: built.states, history: built.history };
     modelDirty = false;
@@ -378,12 +379,14 @@
       ' <button type="button" class="dk-speak" data-dk="speak-ex" aria-label="Escuchar el ejemplo">' + speakerIcon + '</button></p>' : '';
     const extra = rv.revealed && !x.example && card.extra ? '<div class="dk-extra">' + multiline(card.extra) + '</div>' : '';
     const more = rv.revealed && x.sheet ? '<button type="button" class="dk-more-ex" data-dk="more-examples">' + (x.examples.length ? 'Más ejemplos' : 'Nota') + ' ›</button>' : '';
+    const st0 = m.states.get(card.id);
+    const knowIt = rv.revealed && (!st0 || st0.phase === 'new') ? '<button type="button" class="dk-know" data-dk="known-current">Ya la sé · no volver a enseñarla</button>' : '';
     stage.innerHTML =
       '<article class="dk-flash' + (rv.revealed ? ' is-revealed' : '') + (card.kind === 'cloze' ? ' is-cloze' : '') + '"' + (rv.revealed ? '' : ' data-dk="reveal" role="button" tabindex="0" aria-label="Mostrar la respuesta"') + '>' +
         (deck && rv.deckIds && rv.deckIds.size === 1 ? '' : '<span class="dk-flash-deck">' + esc(deck ? deck.name.split('::').pop() : '') + '</span>') +
         '<div class="dk-q ' + sizeClass(t.qText) + '">' + t.q +
           ' <button type="button" class="dk-speak" data-dk="speak-q" aria-label="Escuchar">' + speakerIcon + '</button></div>' +
-        hint + back + example + extra + more +
+        hint + back + example + extra + more + knowIt +
       '</article>';
     if (!rv.revealed) {
       foot.innerHTML = '<button type="button" class="dk-show" data-dk="reveal">Mostrar respuesta <kbd>Espacio</kbd></button>';
@@ -466,7 +469,8 @@
     lastInteraction = Date.now();
     const act = b.dataset.dk;
     if (act === 'close') return closeReview();
-    if (act === 'reveal') { if (e.target.closest('.dk-speak, .dk-hint, .dk-more-ex')) return; return reveal(); }
+    if (act === 'reveal') { if (e.target.closest('.dk-speak, .dk-hint, .dk-more-ex, .dk-know')) return; return reveal(); }
+    if (act === 'known-current') { e.stopPropagation(); if (rv.card) { setKnown(rv.card.id, true); showNext(); } return; }
     if (act === 'grade') return grade(Number(b.dataset.g));
     if (act === 'undo') return undo();
     if (act === 'speak-q') { e.stopPropagation(); return speak(cardTexts(rv.card, rv.revealed).qText); }
@@ -697,13 +701,38 @@
     paint(); refreshEntryPoints();
   }
 
-  // Buscar
-  function openBrowse(query = '') {
-    openSheet('Buscar tarjetas', '<input type="search" id="dkSearch" class="dk-input" placeholder="Palabra, traducción o mazo" value="' + esc(query) + '" autofocus>' +
+  // «Ya la sé»: known = fecha; quitarlo pone 0 (la fusión nunca borra un campo por ausencia).
+  function setKnown(id, on) {
+    const card = store().cards.find(c => c.id === id);
+    if (!card) return;
+    card.known = on ? Date.now() : 0;
+    card.updatedAt = Date.now();
+    invalidate(); touch();
+    if (on) toastUndo('Tachada: no volverá a salir', () => setKnown(id, false));
+  }
+  function toastUndo(text, undo) {
+    toast(text);
+    const el = $('dkToast');
+    if (!el) return;
+    const b = doc.createElement('button');
+    b.type = 'button'; b.className = 'dk-toast-undo'; b.textContent = 'Deshacer';
+    b.addEventListener('click', () => { undo(); el.classList.remove('is-on'); if (reviewOpen() && !sheetOpen()) showNext(); paintBrowse(browseQuery); }, { once: true });
+    el.appendChild(document.createTextNode(' ')); el.appendChild(b);
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('is-on'), 6000);
+  }
+
+  // Buscar (y lista de un mazo para tachar las que ya sabes)
+  let browseQuery = '', browseDeck = '';
+  function openBrowse(query = '', deckId = '') {
+    browseDeck = deckId; browseQuery = query;
+    const d = deckId && getModel().decks.get(deckId);
+    openSheet(d ? d.name.replace(/::/g, ' › ') : 'Buscar tarjetas', '<input type="search" id="dkSearch" class="dk-input" placeholder="' + (d ? 'Buscar en este mazo' : 'Palabra, traducción o mazo') + '" value="' + esc(query) + '"' + (d ? '' : ' autofocus') + '>' +
+      (d ? '<p class="dk-muted dk-small">Toca ✓ en las que ya sabes muy bien: quedan tachadas y no saldrán en el repaso.</p>' : '') +
       '<div id="dkBrowseList" class="dk-browse"></div>', 'dk-sheet-tall');
     paintBrowse(query);
   }
   function cardStatus(st, card) {
+    if (card.known) return 'Ya la sé';
     if (card.suspended) return 'Suspendida';
     if (!st || st.phase === 'new') return 'Nueva';
     if (st.phase !== 'review') return 'Aprendiendo';
@@ -713,22 +742,28 @@
   function paintBrowse(query) {
     const list = $('dkBrowseList');
     if (!list) return;
+    browseQuery = query || '';
     const m = getModel();
     const q = String(query || '').trim().toLocaleLowerCase('de');
     const hits = [];
+    const deck0 = browseDeck && m.decks.get(browseDeck);
+    const inDeck = c => { const d = m.decks.get(c.deckId); return d && (d.id === deck0.id || d.name.startsWith(deck0.name + '::')); };
+    const cap = deck0 ? 2000 : 200;
     for (const c of m.all) {
+      if (deck0 && !inDeck(c)) continue;
       if (q) {
         const deck = m.decks.get(c.deckId);
         const hay = [c.front, c.back, c.extra, c.example, c.more, c.note, deck ? deck.name : ''].filter(Boolean).join('\n').toLocaleLowerCase('de');
         if (!hay.includes(q)) continue;
       }
       hits.push(c);
-      if (hits.length >= 200) break;
+      if (hits.length >= cap) break;
     }
-    list.innerHTML = '<p class="dk-muted dk-small">' + (hits.length >= 200 ? 'Las 200 primeras' : plural(hits.length, 'tarjeta', 'tarjetas')) + (q ? '' : ' · escribe para buscar') + '</p>' +
+    list.innerHTML = '<p class="dk-muted dk-small">' + (hits.length >= cap ? 'Las ' + cap + ' primeras' : plural(hits.length, 'tarjeta', 'tarjetas')) + (q || deck0 ? '' : ' · escribe para buscar') + '</p>' +
       hits.map(c => {
         const deck = m.decks.get(c.deckId);
-        return '<button type="button" class="dk-hit" data-dk="edit-card" data-id="' + esc(c.id) + '"><b>' + esc(c.kind === 'cloze' ? K.plainCloze(c.front, c.ord, false) : c.front) + '</b><span>' + esc(c.kind === 'cloze' ? K.plainCloze(c.front, c.ord, true) : c.back) + '</span><small>' + esc(deck ? deck.name.split('::').pop() : '') + ' · ' + cardStatus(m.states.get(c.id), c) + '</small></button>';
+        return '<div class="dk-hit-row' + (c.known ? ' is-known' : '') + '"><button type="button" class="dk-hit" data-dk="edit-card" data-id="' + esc(c.id) + '"><b>' + esc(c.kind === 'cloze' ? K.plainCloze(c.front, c.ord, false) : c.front) + '</b><span>' + esc(c.kind === 'cloze' ? K.plainCloze(c.front, c.ord, true) : c.back) + '</span><small>' + esc(deck ? deck.name.split('::').pop() : '') + ' · ' + cardStatus(m.states.get(c.id), c) + '</small></button>' +
+          '<button type="button" class="dk-known-toggle" data-dk="toggle-known" data-id="' + esc(c.id) + '" aria-pressed="' + (c.known ? 'true' : 'false') + '" aria-label="' + (c.known ? 'Volver a estudiarla' : 'Ya la sé') + '">✓</button></div>';
       }).join('');
   }
 
@@ -751,6 +786,7 @@
     let fresh = 0, learning = 0, young = 0, mature = 0, suspended = 0;
     for (const c of m.all) {
       const st = m.states.get(c.id);
+      if (c.known) continue;
       if (c.suspended) { suspended++; continue; }
       if (!st || st.phase === 'new') { fresh++; continue; }
       if (st.phase !== 'review') { learning++; continue; }
@@ -799,7 +835,7 @@
     openSheet(d.name.replace(/::/g, ' › '),
       '<form id="dkDeckForm" class="dk-form" data-id="' + esc(d.id) + '"><label>Nombre<input class="dk-input" name="name" value="' + esc(d.name) + '" maxlength="120" required></label>' +
         '<p class="dk-muted dk-small">Usa «::» para meterlo dentro de otro mazo (por ejemplo «Alemán::Verbos»).</p>' +
-        '<div class="dk-sheet-actions"><button type="button" data-dk="deck-add" data-id="' + esc(d.id) + '">＋ Tarjeta</button><button type="button" data-dk="deck-export" data-id="' + esc(d.id) + '">Exportar</button>' +
+        '<div class="dk-sheet-actions"><button type="button" data-dk="deck-list" data-id="' + esc(d.id) + '">Lista · tachar las que sé</button><button type="button" data-dk="deck-add" data-id="' + esc(d.id) + '">＋ Tarjeta</button><button type="button" data-dk="deck-export" data-id="' + esc(d.id) + '">Exportar</button>' +
         '<button type="button" class="dk-danger" data-dk="deck-delete" data-id="' + esc(d.id) + '">Borrar mazo</button><span class="dk-grow"></span><button type="submit" class="dk-primary">Guardar</button></div>' +
         '<p class="dk-muted dk-small">' + plural(n, 'tarjeta', 'tarjetas') + '.</p></form>');
   }
@@ -848,6 +884,15 @@
     if (act === 'export-all') { download('aleman-tarjetas.txt', K.exportText(store())); return; }
     if (act === 'deck-export') { const d = store().decks.find(x => x.id === id); download((d ? d.name.replace(/[^\wäöüÄÖÜß -]+/g, '_') : 'mazo') + '.txt', K.exportText(store(), [id])); return; }
     if (act === 'deck-add') { lastDeckForAdd = id; return openCardSheet(null); }
+    if (act === 'deck-list') return openBrowse('', id);
+    if (act === 'toggle-known') {
+      const card = store().cards.find(c => c.id === id);
+      if (!card) return;
+      setKnown(id, !card.known);
+      flush();
+      paintBrowse(browseQuery);
+      return;
+    }
     if (act === 'deck-delete') {
       if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Sí, borrar el mazo y sus tarjetas'; return; }
       const d = store().decks.find(x => x.id === id);

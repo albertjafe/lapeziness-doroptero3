@@ -260,3 +260,14 @@ html.dk-sheet-open, html.dk-sheet-open body { overflow: hidden; }
 /* La hoja de ejemplos sale siempre desde abajo (también en el iPad): la tarjeta sigue a la vista. */
 .dk-sheet-overlay:has(.dk-sheet-examples) { align-items: end; padding: max(24px, env(safe-area-inset-top)) 0 0; }
 .dk-sheet.dk-sheet-examples { max-height: min(72vh, 720px); border-radius: 24px 24px 0 0; }
+
+/* «Ya la sé»: en el repaso (solo nuevas) y tachado en la lista del mazo. */
+.dk-know { justify-self: center; font: inherit; font-size: 13px; color: var(--text3); background: none; border: 0; padding: 6px 12px; min-height: 36px; border-radius: 999px; cursor: pointer; }
+.dk-know:hover { color: var(--text); background: var(--bg3); }
+.dk-hit-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-bottom: 1px solid var(--border2); }
+.dk-hit-row .dk-hit { border-bottom: 0; }
+.dk-known-toggle { width: 40px; height: 40px; margin-right: 2px; border-radius: 50%; border: 1.5px solid var(--border); background: none; color: var(--text3); font-size: 17px; cursor: pointer; }
+.dk-known-toggle[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+.dk-hit-row.is-known .dk-hit b, .dk-hit-row.is-known .dk-hit span { text-decoration: line-through; color: var(--text3); }
+.dk-toast-undo { font: inherit; font-weight: 750; color: inherit; text-decoration: underline; background: none; border: 0; padding: 6px 8px; margin-left: 6px; cursor: pointer; }
+.dk-toast.is-on:has(.dk-toast-undo) { pointer-events: auto; }
