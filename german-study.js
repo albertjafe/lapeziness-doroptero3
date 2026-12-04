@@ -676,10 +676,12 @@
     const total = parsed.decks.reduce((n, d) => n + d.cards.length, 0);
     const sample = parsed.decks[0].cards.slice(0, 3).map(c => '<li><b>' + esc(c.kind === 'cloze' ? K.plainCloze(c.front, c.ord, false) : c.front) + '</b><span>' + esc(c.kind === 'cloze' ? K.plainCloze(c.front, c.ord, true) : c.back) + '</span></li>').join('');
     const withProgress = parsed.decks.reduce((n, d) => n + d.cards.filter(c => c.seed).length, 0);
+    // Un archivo puede traer el mismo mazo en varios trozos (orden intercalado).
+    const names = [...new Set(parsed.decks.map(d => d.name))];
     out.innerHTML = '<div class="dk-preview-card">' +
-      '<p><b>' + plural(result.added, 'tarjeta nueva', 'tarjetas nuevas') + '</b> en ' + plural(parsed.decks.length, 'mazo', 'mazos') +
+      '<p><b>' + plural(result.added, 'tarjeta nueva', 'tarjetas nuevas') + '</b> en ' + plural(names.length, 'mazo', 'mazos') +
         (result.duplicates ? ' · ' + plural(result.duplicates, 'ya estaba', 'ya estaban') : '') + '</p>' +
-      '<p class="dk-muted dk-small">' + esc(parsed.decks.map(d => d.name.replace(/::/g, ' › ')).slice(0, 6).join(' · ')) + (parsed.decks.length > 6 ? ' …' : '') + '</p>' +
+      '<p class="dk-muted dk-small">' + esc(names.map(n => n.replace(/::/g, ' › ')).slice(0, 6).join(' · ')) + (names.length > 6 ? ' …' : '') + '</p>' +
       (withProgress ? '<p class="dk-muted dk-small">Se conserva tu progreso de Anki en ' + plural(withProgress, 'tarjeta', 'tarjetas') + '.</p>' : '') +
       (parsed.media ? '<p class="dk-muted dk-small">Las imágenes y audios (' + parsed.media + ') no se importan: con 🔊 lo lee la voz alemana del aparato.</p>' : '') +
       (parsed.skipped ? '<p class="dk-muted dk-small">' + plural(parsed.skipped, 'fila sin anverso o reverso se ha saltado', 'filas sin anverso o reverso se han saltado') + '.</p>' : '') +
