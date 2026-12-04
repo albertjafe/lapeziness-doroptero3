@@ -213,6 +213,7 @@
     premios: ['#c39a1e', '<path d="M12 4l2.3 4.8 5.2.7-3.8 3.6.9 5.2L12 15.8 7.4 18.3l.9-5.2-3.8-3.6 5.2-.7z"/>'],
     oportunidades: ['#c2566e', '<path d="M6.5 21V4"/><path d="M6.5 4.5h10.5l-2 3.7 2 3.8H6.5"/>'],
     calendario: ['#4a78b5', '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/>'],
+    caprichos: ['#c0623f', '<circle cx="12" cy="12" r="8.5"/><path d="M15.2 8.6a4 4 0 1 0 0 6.8M7.5 11h6M7.5 13.3h6"/>'],
     historial: ['#7a6cc4', '<path d="M4 20h16M7 16.5V11M12 16.5V6.5M17 16.5v-4"/>'],
     profesor: ['#a0704a', '<path d="M4 19.5V6.8A2.8 2.8 0 0 1 6.8 4H12v15.5H6.8A2.8 2.8 0 0 0 4 22"/><path d="M20 19.5V6.8A2.8 2.8 0 0 0 17.2 4H12v15.5h5.2A2.8 2.8 0 0 1 20 22"/>'],
   };
@@ -275,6 +276,8 @@
         // Calendario ya no está en la barra (nov 2026): su mapa de horas y olas, desde aquí.
         tile('Calendario', 'Horas y olas del mes', "showView('calendario')", 'calendario') +
         tile('Premios', 'Hucha y logros', 'openPremios()', 'premios') +
+        // Caprichos y regalos (caprichos.js): apuntar y el balance del mes, sin totales aquí.
+        (root.Caprichos ? tile('Caprichos', 'Apuntar y balance', 'Caprichos.open()', 'caprichos') : '') +
         tile('Oportunidades', 'Concursos, festivales y becas', "showView('concursos')", 'oportunidades') +
         tile('Historial', 'Estadísticas', "openSessionArchive('history')", 'historial') +
       '</nav>' +
@@ -317,7 +320,8 @@
     sheet('mv2AddSheet', 'Añadir', '<div class="mv2-sheet-list">' +
       item('MobileV2.addStudy()', '＋', 'Estudio de hoy', 'Minutos sin abrir el cronómetro') +
       item("typeof openSesionManual==='function'&&openSesionManual()", '📅', 'Estudio de otro día', 'Con fecha y detalles') +
-      item('MobileV2.addNote()', '✎', 'Diario', 'Una nota o una tarea de hoy') + '</div>');
+      item('MobileV2.addNote()', '✎', 'Diario', 'Una nota o una tarea de hoy') +
+      (root.Caprichos ? item('Caprichos.open({add:true})', '€', 'Capricho o regalo', 'Lo que has comprado sin necesitarlo') : '') + '</div>');
   }
   function addStudy() {
     const d = doc.querySelector('#view-session .session-quick-disclosure');
