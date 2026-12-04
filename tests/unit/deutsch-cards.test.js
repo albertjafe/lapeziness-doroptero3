@@ -194,6 +194,35 @@ async function modernApkg() {
   return zipSync({ 'collection.anki21b': new Uint8Array(zstdCompressSync(bytes)), 'collection.anki2': placeholder });
 }
 
+describe('Deutsch examples (one on the card, more in the sheet)', () => {
+  it('reads «alemán | español» lines; the translation is optional', () => {
+    expect(C.parseExamples('Man gewöhnt sich an alles. | Uno se acostumbra a todo.\n\n  Ich gewöhne mich daran.  \n')).toEqual([
+      { de: 'Man gewöhnt sich an alles.', es: 'Uno se acostumbra a todo.' },
+      { de: 'Ich gewöhne mich daran.', es: '' },
+    ]);
+    expect(C.examplesText(['A | a', { de: 'B', es: 'b' }, { de: 'C' }, ''])).toBe('A | a\nB | b\nC');
+  });
+
+  it('shows old notes on the card only when there is no example, and never repeats an example in the sheet', () => {
+    expect(C.cardExtras({ extra: 'Das hängt davon ab.' })).toMatchObject({ example: '', extra: 'Das hängt davon ab.', sheet: false });
+    const x = C.cardExtras({ example: 'Das hängt davon ab.', more: 'Es hängt vom Wetter ab. | Depende del tiempo.', note: 'von + dativo; separable.', extra: 'Das hängt davon ab.\nmasculino' });
+    expect(x).toMatchObject({ example: 'Das hängt davon ab.', note: 'von + dativo; separable.', extra: 'masculino', sheet: true });
+    expect(x.examples).toEqual([{ de: 'Es hängt vom Wetter ab.', es: 'Depende del tiempo.' }]);
+    expect(C.cardExtras({ example: 'Ich warte.' }).sheet).toBe(false);
+    expect(C.cardExtras({ note: 'Coloquial.' }).sheet).toBe(true);
+  });
+
+  it('imports the pack format with example, examples and note into their own fields', () => {
+    const pack = JSON.stringify({ schema: 'german-study-pack.v1', metadata: { title: 'Clase 3' }, cards: [{ type: 'es_de', front: 'acostumbrarse a algo', back: 'sich an etwas gewöhnen', example: 'Ich habe mich an das Wetter gewöhnt.', examples: ['Man gewöhnt sich an alles. | Uno se acostumbra a todo.', { de: 'Ich gewöhne mich daran.', es: 'Me acostumbro.' }], note: 'an + acusativo.' }], exercises: [] });
+    const card = C.parseText(pack, { filename: 'clase.json' }).decks[0].cards[0];
+    expect(card).toEqual({ front: 'acostumbrarse a algo', back: 'sich an etwas gewöhnen', example: 'Ich habe mich an das Wetter gewöhnt.', more: 'Man gewöhnt sich an alles. | Uno se acostumbra a todo.\nIch gewöhne mich daran. | Me acostumbro.', note: 'an + acusativo.' });
+    const store = { decks: [], cards: [] };
+    C.insert(store, { decks: [{ name: 'Clase 3', cards: [card] }] }, T0);
+    expect(store.cards[0]).toMatchObject({ example: card.example, more: card.more, note: card.note });
+    expect(C.exportText(store)).toContain('Ich habe mich an das Wetter gewöhnt.');
+  });
+});
+
 describe('Deutsch Anki .apkg import', () => {
   it('reads a legacy collection: templates, reversed card, clozes, progress and suspension', async () => {
     const r = A.parseCollection(await legacyApkg(), await libs(), { now: T0 });

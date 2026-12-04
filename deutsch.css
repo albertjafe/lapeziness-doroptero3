@@ -113,6 +113,22 @@ html.dk-review-open, html.dk-review-open body { overflow: hidden; }
 @keyframes dk-fade { from { opacity: 0; } to { opacity: 1; } }
 .dk-sep { width: 56px; height: 2px; border: 0; margin: 2px auto; background: var(--border); }
 .dk-extra { font-size: 15px; line-height: 1.5; color: var(--text2); white-space: normal; text-align: center; animation: dk-fade .16s ease-out; }
+/* Un ejemplo en la tarjeta; el resto en la hoja «Más ejemplos ›». */
+.dk-ex { margin: 0; font-family: var(--dk-serif); font-style: italic; font-size: 19px; line-height: 1.45; color: var(--text2); overflow-wrap: anywhere; animation: dk-fade .16s ease-out; }
+.dk-ex .dk-speak { width: 30px; height: 30px; }
+.dk-ex .dk-speak svg { width: 18px; height: 18px; }
+.dk-more-ex { justify-self: center; font: inherit; font-size: 14px; font-weight: 650; color: var(--accent); background: none; border: 0; padding: 8px 14px; min-height: 40px; border-radius: 999px; cursor: pointer; animation: dk-fade .16s ease-out; }
+.dk-more-ex:hover { background: var(--bg3); }
+.dk-exs-card { margin: 0; font-size: 15px; color: var(--text2); line-height: 1.45; }
+.dk-exs-card b { display: block; margin-top: 2px; font-family: var(--dk-serif); font-size: 22px; font-weight: 600; color: var(--text); }
+.dk-exs-note { font-size: 15px; line-height: 1.5; color: var(--text); background: color-mix(in srgb, var(--accent) 9%, transparent); border-radius: 14px; padding: 11px 14px; }
+.dk-exs { list-style: none; margin: 0; padding: 0; }
+.dk-exs li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px; align-items: start; padding: 10px 0; border-top: 1px solid var(--border); }
+.dk-exs li:first-child { border-top: 0; }
+.dk-exs .dk-speak { margin: -4px 0 0 -8px; }
+.dk-exs p { margin: 0; font-family: var(--dk-serif); font-size: 19px; line-height: 1.4; color: var(--text); overflow-wrap: anywhere; }
+.dk-exs small { display: block; margin-top: 2px; font-size: 14px; line-height: 1.4; color: var(--text3, var(--text2)); }
+.dk-exs-extra { font-size: 14px; line-height: 1.5; color: var(--text2); border-top: 1px solid var(--border); padding-top: 10px; }
 .dk-cloze { font-weight: 700; color: var(--dk-new); }
 .dk-cloze.is-gap { padding: 0 .2em; border-radius: 8px; background: color-mix(in srgb, var(--dk-new) 14%, transparent); }
 .dk-speak { display: inline-grid; place-items: center; vertical-align: middle; width: 36px; height: 36px; margin-left: 4px; padding: 0; color: var(--text3); background: none; border: 0; border-radius: 50%; cursor: pointer; }
@@ -239,4 +255,8 @@ html.dk-sheet-open, html.dk-sheet-open body { overflow: hidden; }
   .dk-g { min-height: 52px; }
   .dk-show { min-height: 50px; }
 }
-@media (prefers-reduced-motion: reduce) { .dk-flash, .dk-a, .dk-extra, .dk-sheet, .dk-done { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .dk-flash, .dk-a, .dk-extra, .dk-ex, .dk-more-ex, .dk-sheet, .dk-done { animation: none; } }
+
+/* La hoja de ejemplos sale siempre desde abajo (también en el iPad): la tarjeta sigue a la vista. */
+.dk-sheet-overlay:has(.dk-sheet-examples) { align-items: end; padding: max(24px, env(safe-area-inset-top)) 0 0; }
+.dk-sheet.dk-sheet-examples { max-height: min(72vh, 720px); border-radius: 24px 24px 0 0; }

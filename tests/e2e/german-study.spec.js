@@ -97,6 +97,40 @@ test('review end to end: Anki-like grades, undo, keyboard, and it is saved with 
   expect(errors).toEqual([]);
 });
 
+test('one example on the card and the rest, with a note, in «Más ejemplos ›»', async ({ page }) => {
+  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  await prepare(page);
+  await importPack(page, { schema: 'german-study-pack.v1', metadata: { title: 'Clase 3' }, cards: [
+    { type: 'es_de', front: 'acostumbrarse a algo', back: 'sich an etwas gewöhnen', example: 'Ich habe mich an das Wetter gewöhnt.',
+      examples: ['Man gewöhnt sich an alles. | Uno se acostumbra a todo.', 'Hast du dich schon an den Lärm gewöhnt? | ¿Ya te has acostumbrado al ruido?'], note: 'an + acusativo. Con pronombre: daran.' },
+  ], exercises: [] });
+  await page.locator('.dk-start').click();
+  await expect(page.locator('.dk-q')).toContainText('acostumbrarse');
+  // Antes de dar la vuelta no hay ejemplo (sería la respuesta).
+  await expect(page.locator('.dk-ex, .dk-more-ex')).toHaveCount(0);
+  await page.keyboard.press('Space');
+  await expect(page.locator('.dk-ex')).toHaveText('Ich habe mich an das Wetter gewöhnt.');
+  await expect(page.locator('.dk-flash')).not.toContainText('acusativo');
+  await page.locator('.dk-more-ex').click();
+  const sheet = page.locator('#dkSheet');
+  await expect(sheet).toBeVisible();
+  await expect(sheet.locator('#dkSheetTitle')).toHaveText('Más ejemplos');
+  await expect(sheet.locator('.dk-exs-note')).toContainText('an + acusativo');
+  await expect(sheet.locator('.dk-exs li')).toHaveCount(2);
+  await expect(sheet.locator('.dk-exs li').first()).toContainText('Uno se acostumbra a todo.');
+  await sheet.locator('[data-dk="sheet-close"]').click();
+  await expect(sheet).toBeHidden();
+  // La hoja no califica: la tarjeta sigue esperando nota.
+  await expect(page.locator('.dk-grades')).toBeVisible();
+  // Se edita en la tarjeta: vaciar la nota deja '' y la hoja solo con ejemplos.
+  await page.keyboard.press('e');
+  await expect(page.locator('#dkCardForm [name="example"]')).toHaveValue('Ich habe mich an das Wetter gewöhnt.');
+  await page.locator('#dkCardForm [name="note"]').fill('');
+  await page.locator('#dkCardForm [type="submit"]').click();
+  expect(await page.evaluate(() => db.deutschCards.cards[0].note)).toBe('');
+  expect(errors).toEqual([]);
+});
+
 test('imports an Anki .apkg in the browser, keeps its progress and drops HTML', async ({ page }) => {
   await prepare(page);
   await importFile(page, 'deutsch.apkg', await apkg());

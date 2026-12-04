@@ -5,7 +5,11 @@
  *
  * Datos (db.deutschCards), todo con id para que la sincronización una registros:
  *   decks   {id, name, createdAt, updatedAt?, deletedAt?, legacyId?}
- *   cards   {id, deckId, front, back, extra?, hint?, kind?:'cloze', ord?, seed?, suspended?, deletedAt?, createdAt, updatedAt?}
+ *   cards   {id, deckId, front, back, extra?, hint?, example?, more?, note?, kind?:'cloze', ord?, seed?, suspended?, deletedAt?, createdAt, updatedAt?}
+ *           example = una frase en alemán (sale en la tarjeta al dar la vuelta);
+ *           more = más ejemplos, uno por línea «alemán | español» (texto, no lista:
+ *           una lista sin id se duplicaría al editarla en la fusión); note = nota
+ *           breve (caso, separable, registro…). more y note salen en «Más ejemplos ›».
  *   reviews {id, c: cardId, t: ms, g: 1..4, d?: ms pensando}  ·  deshacer: {id, u: reviewId, t}
  *   settings {newPerDay, reviewsPerDay, autoSpeak, extraNew:{day,n}}
  */
@@ -370,9 +374,19 @@
       if (!p || typeof p !== 'object' || !Array.isArray(p.cards)) throw new Error('El JSON no tiene una lista «cards».');
       const name = (p.metadata && String(p.metadata.title || '').trim()) || 'Clase';
       const cards = p.cards.filter(c => c && c.front && c.back).map(c => {
-        const extra = [c.explanation, ...(Array.isArray(c.examples) ? c.examples : [])].filter(Boolean).map(String).join('\n');
         const card = { front: htmlToText(c.front), back: htmlToText(c.back) };
-        if (extra) card.extra = htmlToText(extra);
+        const list = Array.isArray(c.examples) ? c.examples : [];
+        if (c.example || c.note) {
+          // Formato con ejemplo: uno en la tarjeta, el resto y la nota en la hoja.
+          if (c.example) card.example = htmlToText(String(c.example));
+          const more = examplesText(list);
+          if (more) card.more = htmlToText(more);
+          const note = [c.note, c.explanation].filter(Boolean).map(String).join('\n');
+          if (note) card.note = htmlToText(note);
+        } else {
+          const extra = [c.explanation, ...list.map(e => examplesText([e]))].filter(Boolean).map(String).join('\n');
+          if (extra) card.extra = htmlToText(extra);
+        }
         if (c.hint) card.hint = htmlToText(c.hint);
         return card;
       });
@@ -380,6 +394,35 @@
     }
     if (!decks.length) throw new Error('No hay tarjetas en el JSON.');
     return { decks, skipped: 0, format: 'json' };
+  }
+
+  // Ejemplos de una tarjeta: «alemán | español» por línea (la traducción es opcional).
+  function parseExamples(text) {
+    return String(text || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => {
+      const m = /^(.*?)\s*\|\s*(.*)$/.exec(l);
+      return m ? { de: m[1].trim(), es: m[2].trim() } : { de: l, es: '' };
+    }).filter(e => e.de);
+  }
+  function examplesText(list) {
+    return (Array.isArray(list) ? list : []).map(e => {
+      if (e && typeof e === 'object') return [String(e.de || e.text || '').trim(), String(e.es || e.translation || '').trim()].filter(Boolean).join(' | ');
+      return String(e || '').trim();
+    }).filter(Boolean).join('\n');
+  }
+  // Lo que se enseña de una tarjeta: el ejemplo de la tarjeta y lo de la hoja.
+  // Las notas antiguas (extra) siguen saliendo en la tarjeta si no hay ejemplo;
+  // si lo hay, pasan a la hoja (salvo que repitan un ejemplo).
+  function cardExtras(card) {
+    const c = card || {};
+    const example = String(c.example || '').trim();
+    const examples = parseExamples(c.more);
+    const note = String(c.note || '').trim();
+    let extra = String(c.extra || '').trim();
+    if (example && extra) {
+      const seen = new Set([example, ...examples.map(e => e.de)].map(t => t.toLowerCase()));
+      extra = extra.split(/\r?\n/).filter(l => l.trim() && !seen.has(l.trim().toLowerCase())).join('\n');
+    }
+    return { example, examples, note, extra, sheet: !!(examples.length || note || (example && extra)) };
   }
 
   // Añade lo leído a db.deutschCards sin duplicar (ids estables).
@@ -403,7 +446,7 @@
           const cid = c.id || textCardId(name + (c.kind === 'cloze' ? '#c' + c.ord : ''), c.front, c.back);
           if (cardIds.has(cid)) { duplicates++; continue; }
           const card = { id: cid, deckId: id, front: c.front, back: c.back, createdAt: now };
-          for (const k of ['extra', 'hint', 'kind', 'ord', 'seed', 'suspended', 'tags']) if (c[k] !== undefined && c[k] !== '' && c[k] !== false) card[k] = c[k];
+          for (const k of ['extra', 'hint', 'example', 'more', 'note', 'kind', 'ord', 'seed', 'suspended', 'tags']) if (c[k] !== undefined && c[k] !== '' && c[k] !== false) card[k] = c[k];
           store.cards.push(card); cardIds.add(cid); added++;
         }
       }
@@ -421,7 +464,8 @@
       if (c.deletedAt || (want && !want.has(c.deckId))) continue;
       const d = decks.get(c.deckId);
       if (!d || d.deletedAt) continue;
-      lines.push([q(c.front), q(c.back + (c.extra ? '\n\n' + c.extra : '')), q(d.name)].join('\t'));
+      const notes = [c.example, c.more, c.note, c.extra].map(x => String(x || '').trim()).filter(Boolean).join('\n\n');
+      lines.push([q(c.front), q(c.back + (notes ? '\n\n' + notes : '')), q(d.name)].join('\t'));
     }
     return lines.join('\n') + '\n';
   }
@@ -430,6 +474,6 @@
     MIN, HOUR, DAY, GRADES, DEFAULTS, config, dayStart, dayKey, addDays,
     fresh, answer, preview, formatInterval, buildStates, todayCounts, next,
     htmlToText, decodeEntities, clozeNumbers, clozeParts, plainCloze, hash, deckIdFor, textCardId,
-    splitRows, parseText, parsePack, insert, exportText,
+    splitRows, parseText, parsePack, insert, exportText, parseExamples, examplesText, cardExtras,
   };
 });

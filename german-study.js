@@ -373,13 +373,17 @@
       ? '<hr class="dk-sep"><div class="dk-a ' + sizeClass(card.back) + '" id="dkAnswer">' + t.a +
         ' <button type="button" class="dk-speak" data-dk="speak-a" aria-label="Escuchar el reverso">' + speakerIcon + '</button></div>'
       : (rv.revealed && card.kind === 'cloze' && t.a ? '<hr class="dk-sep"><div class="dk-a is-m" id="dkAnswer">' + t.a + '</div>' : '');
-    const extra = rv.revealed && card.extra ? '<div class="dk-extra">' + multiline(card.extra) + '</div>' : '';
+    const x = K.cardExtras(card);
+    const example = rv.revealed && x.example ? '<p class="dk-ex" lang="de">' + multiline(x.example) +
+      ' <button type="button" class="dk-speak" data-dk="speak-ex" aria-label="Escuchar el ejemplo">' + speakerIcon + '</button></p>' : '';
+    const extra = rv.revealed && !x.example && card.extra ? '<div class="dk-extra">' + multiline(card.extra) + '</div>' : '';
+    const more = rv.revealed && x.sheet ? '<button type="button" class="dk-more-ex" data-dk="more-examples">' + (x.examples.length ? 'Más ejemplos' : 'Nota') + ' ›</button>' : '';
     stage.innerHTML =
       '<article class="dk-flash' + (rv.revealed ? ' is-revealed' : '') + (card.kind === 'cloze' ? ' is-cloze' : '') + '"' + (rv.revealed ? '' : ' data-dk="reveal" role="button" tabindex="0" aria-label="Mostrar la respuesta"') + '>' +
         (deck && rv.deckIds && rv.deckIds.size === 1 ? '' : '<span class="dk-flash-deck">' + esc(deck ? deck.name.split('::').pop() : '') + '</span>') +
         '<div class="dk-q ' + sizeClass(t.qText) + '">' + t.q +
           ' <button type="button" class="dk-speak" data-dk="speak-q" aria-label="Escuchar">' + speakerIcon + '</button></div>' +
-        hint + back + extra +
+        hint + back + example + extra + more +
       '</article>';
     if (!rv.revealed) {
       foot.innerHTML = '<button type="button" class="dk-show" data-dk="reveal">Mostrar respuesta <kbd>Espacio</kbd></button>';
@@ -462,11 +466,13 @@
     lastInteraction = Date.now();
     const act = b.dataset.dk;
     if (act === 'close') return closeReview();
-    if (act === 'reveal') { if (e.target.closest('.dk-speak, .dk-hint')) return; return reveal(); }
+    if (act === 'reveal') { if (e.target.closest('.dk-speak, .dk-hint, .dk-more-ex')) return; return reveal(); }
     if (act === 'grade') return grade(Number(b.dataset.g));
     if (act === 'undo') return undo();
     if (act === 'speak-q') { e.stopPropagation(); return speak(cardTexts(rv.card, rv.revealed).qText); }
     if (act === 'speak-a') { e.stopPropagation(); return speak(cardTexts(rv.card, true).aText); }
+    if (act === 'speak-ex') { e.stopPropagation(); return speak(K.cardExtras(rv.card).example); }
+    if (act === 'more-examples') { e.stopPropagation(); if (rv.card) openExamplesSheet(rv.card); return; }
     if (act === 'edit-current') { if (rv.card) openCardSheet(rv.card.id); return; }
     if (act === 'more-new') {
       const s = store(), day = K.dayKey(Date.now());
@@ -490,6 +496,7 @@
     if (k === ' ' || k === 'Enter') { e.preventDefault(); if (!rv.revealed) reveal(); else grade(3); return; }
     if (rv.revealed && /^[1-4]$/.test(k)) { e.preventDefault(); grade(Number(k)); return; }
     if (k === 'e' || k === 'E') { e.preventDefault(); openCardSheet(rv.card.id); return; }
+    if ((k === 'm' || k === 'M') && rv.revealed && K.cardExtras(rv.card).sheet) { e.preventDefault(); openExamplesSheet(rv.card); return; }
     if (k === 'r' || k === 'R') { e.preventDefault(); speak(cardTexts(rv.card, rv.revealed).qText); }
   }
 
@@ -529,6 +536,21 @@
     if (reviewOpen()) paintReview(); else paint();
   }
 
+  // «Más ejemplos ›»: la nota (si aporta algo) y los ejemplos en contextos
+  // distintos, con traducción y 🔊. En la tarjeta solo queda un ejemplo.
+  function openExamplesSheet(card) {
+    const x = K.cardExtras(card);
+    const q = card.kind === 'cloze' ? K.plainCloze(card.front, card.ord, true) : card.front;
+    const speakBtn = text => '<button type="button" class="dk-speak" data-dk="speak-text" data-text="' + esc(text) + '" aria-label="Escuchar">' + speakerIcon + '</button>';
+    openSheet(x.examples.length ? 'Más ejemplos' : 'Nota',
+      '<p class="dk-exs-card"><span>' + multiline(q) + '</span>' + (card.back ? ' <b>' + multiline(card.back) + '</b>' : '') + '</p>' +
+      (x.note ? '<div class="dk-exs-note">' + multiline(x.note) + '</div>' : '') +
+      (x.examples.length ? '<ul class="dk-exs">' + x.examples.map(e =>
+        '<li>' + speakBtn(e.de) + '<div><p lang="de">' + esc(e.de) + '</p>' + (e.es ? '<small>' + esc(e.es) + '</small>' : '') + '</div></li>').join('') + '</ul>' : '') +
+      (x.example && x.extra ? '<div class="dk-exs-extra">' + multiline(x.extra) + '</div>' : ''),
+      'dk-sheet-examples');
+  }
+
   function deckOptions(selected) {
     const m = getModel();
     const decks = [...m.decks.values()].sort((a, b) => a.name.localeCompare(b.name, 'de'));
@@ -548,8 +570,11 @@
         '<input name="newDeck" class="dk-input" placeholder="Nombre del mazo nuevo" maxlength="120"' + (noDecks ? ' value="Alemán"' : ' hidden') + '>' +
         '<label>' + (card && card.kind === 'cloze' ? 'Texto con huecos {{c1::…}}' : 'Anverso') + '<textarea name="front" rows="2" required autofocus>' + esc(card ? card.front : '') + '</textarea></label>' +
         '<label>' + (card && card.kind === 'cloze' ? 'Extra (opcional)' : 'Reverso') + '<textarea name="back" rows="2"' + (card && card.kind === 'cloze' ? '' : ' required') + '>' + esc(card ? card.back : '') + '</textarea></label>' +
-        '<details class="dk-more"' + (card && (card.extra || card.hint) ? ' open' : '') + '><summary>Notas y pista</summary>' +
-          '<label>Notas (salen al dar la vuelta)<textarea name="extra" rows="2">' + esc(card ? card.extra || '' : '') + '</textarea></label>' +
+        '<details class="dk-more"' + (card && (card.extra || card.hint || card.example || card.more || card.note) ? ' open' : '') + '><summary>Ejemplos, nota y pista</summary>' +
+          '<label>Ejemplo (sale en la tarjeta al dar la vuelta)<input name="example" class="dk-input" lang="de" value="' + esc(card ? card.example || '' : '') + '"></label>' +
+          '<label>Más ejemplos (uno por línea: alemán | español)<textarea name="more" rows="4" lang="de" placeholder="Ich gewöhne mich daran. | Me estoy acostumbrando.">' + esc(card ? card.more || '' : '') + '</textarea></label>' +
+          '<label>Nota (caso, separable, registro…)<textarea name="note" rows="2">' + esc(card ? card.note || '' : '') + '</textarea></label>' +
+          '<label>Otras notas<textarea name="extra" rows="2">' + esc(card ? card.extra || '' : '') + '</textarea></label>' +
           '<label>Pista<input name="hint" class="dk-input" value="' + esc(card ? card.hint || '' : '') + '"></label></details>' +
         (card ? '' : '<label class="dk-check"><input type="checkbox" name="reverse"> Crear también la tarjeta al revés</label>') +
         '<div class="dk-sheet-actions">' +
@@ -577,17 +602,20 @@
       else if (known.deletedAt) { delete known.deletedAt; known.updatedAt = now; }
     }
     const extra = String(data.get('extra') || '').trim(), hint = String(data.get('hint') || '').trim();
+    const optional = { example: String(data.get('example') || '').trim(), more: String(data.get('more') || '').trim(), note: String(data.get('note') || '').trim() };
     if (existing) {
       Object.assign(existing, { front, back, deckId, updatedAt: now });
       if (extra) existing.extra = extra; else delete existing.extra;
       if (hint) existing.hint = hint; else delete existing.hint;
+      // Vaciar es '' (no borrar la clave): la fusión nunca borra un campo por ausencia.
+      for (const k of Object.keys(optional)) if (optional[k] || existing[k]) existing[k] = optional[k];
       invalidate(); touch(); flush();
       if (reviewOpen() && rv.card && rv.card.id === existing.id) rv.card = existing;
       closeSheet();
       toast('Tarjeta guardada');
       return;
     }
-    const make = (f, b) => { const c = { id: shortId('k'), deckId, front: f, back: b, createdAt: now }; if (extra) c.extra = extra; if (hint) c.hint = hint; const nums = K.clozeNumbers(f); return nums.length ? nums.map(ord => Object.assign({}, c, { id: shortId('k'), kind: 'cloze', ord })) : [c]; };
+    const make = (f, b) => { const c = { id: shortId('k'), deckId, front: f, back: b, createdAt: now }; if (extra) c.extra = extra; if (hint) c.hint = hint; for (const k of Object.keys(optional)) if (optional[k]) c[k] = optional[k]; const nums = K.clozeNumbers(f); return nums.length ? nums.map(ord => Object.assign({}, c, { id: shortId('k'), kind: 'cloze', ord })) : [c]; };
     const added = make(front, back);
     if (data.get('reverse') && !K.clozeNumbers(front).length) added.push(...make(back, front));
     s.cards.push(...added);
@@ -691,7 +719,7 @@
     for (const c of m.all) {
       if (q) {
         const deck = m.decks.get(c.deckId);
-        const hay = (c.front + '\n' + c.back + '\n' + (c.extra || '') + '\n' + (deck ? deck.name : '')).toLocaleLowerCase('de');
+        const hay = [c.front, c.back, c.extra, c.example, c.more, c.note, deck ? deck.name : ''].filter(Boolean).join('\n').toLocaleLowerCase('de');
         if (!hay.includes(q)) continue;
       }
       hits.push(c);
@@ -788,6 +816,7 @@
     if (e.target.id === 'dkSheet') { closeSheet(); return; }
     if (!b) return;
     const act = b.dataset.dk, id = b.dataset.id;
+    if (act === 'speak-text') return speak(b.dataset.text);
     if (act === 'sheet-close' || act === 'import-cancel') { if (act === 'import-cancel') { pendingImport = null; const out = $('dkImportPreview'); if (out) out.innerHTML = ''; return; } return closeSheet(); }
     if (act === 'paste-preview') {
       const text = ($('dkPaste') || {}).value || '';

@@ -50,7 +50,7 @@
           ids.add(result.sourceId);
         }
         for (const field of key==='cards'?['front','back']:['prompt']) result[field]=text(row[field],path+'.'+field,true);
-        for (const field of ['hint','explanation']) result[field]=text(row[field],path+'.'+field);
+        for (const field of ['hint','explanation','example','note']) result[field]=text(row[field],path+'.'+field);
         result.tags=list(row.tags,path+'.tags');
         if (key==='cards') result.examples=list(row.examples,path+'.examples');
         else {
@@ -115,15 +115,24 @@
     state.materials.push({...pack,importedAt:new Date(now).toISOString()});return true;
   }
   const EXAMPLE={schema:SCHEMA,metadata:{title:'Unterwegs · A2/B1',teacher:'',date:'2026-09-12',source:'Ejemplo',notes:'Sustituye este material por el de tu clase.'},
-    cards:[{type:'de_es',front:'der Bahnhof',back:'la estación de tren',examples:['Ich warte am Bahnhof.'],tags:['viajes']},
-      {type:'es_de',front:'la estación de tren',back:'der Bahnhof'},
+    cards:[{type:'de_es',front:'der Bahnhof',back:'la estación de tren',example:'Ich warte am Bahnhof auf meine Schwester.',
+        examples:['Der Zug kommt um acht am Hauptbahnhof an. | El tren llega a las ocho a la estación central.','Wie komme ich zum Bahnhof? | ¿Cómo llego a la estación?','Wir treffen uns vor dem Bahnhof. | Quedamos delante de la estación.'],
+        note:'Plural: die Bahnhöfe. «am Bahnhof» = en la estación; «zum Bahnhof» = a la estación.',tags:['viajes']},
+      {type:'es_de',front:'acostumbrarse a algo',back:'sich an etwas gewöhnen',example:'Ich habe mich an das Wetter gewöhnt.',
+        examples:['Man gewöhnt sich an alles. | Uno se acostumbra a todo.','Hast du dich schon an den Lärm gewöhnt? | ¿Ya te has acostumbrado al ruido?','Ich gewöhne mich langsam daran. | Me voy acostumbrando poco a poco.'],
+        note:'an + acusativo. Con pronombre: daran.'},
       {type:'cloze',front:'Ich ___ am Bahnhof. (warten)',back:'warte',explanation:'Ich + raíz verbal + -e.'}],
     exercises:[]};
   const AI_PROMPT=`Analiza este material de mi clase de alemán y devuelve exclusivamente un german-study-pack.v1.json válido, sin Markdown ni texto adicional.
 Conserva el vocabulario original y los artículos/plurales. Convierte en tarjetas el vocabulario, las expresiones, las estructuras, las preguntas y la gramática. Genera ambas direcciones cuando tenga sentido y usa cloze con ___ para practicar conjugaciones o estructuras. Incluye explicaciones y ejemplos. No inventes datos dudosos: omite lo incierto y explícalo en metadata.notes. Mantén A2/B1 salvo indicación del material.
 Objeto raíz: {"schema":"german-study-pack.v1","metadata":{"title":"Título","date":"YYYY-MM-DD","teacher":"","source":"","notes":""},"cards":[],"exercises":[]}.
 metadata.title es obligatorio; los demás campos son textos opcionales. Omite date si desconoces la fecha.
-Cada tarjeta: type (${CARD_TYPES.join(', ')}), front y back no vacíos; hint y explanation opcionales; examples y tags son listas de textos. Cloze usa ___ en front y la respuesta completa en back.
+Cada tarjeta: type (${CARD_TYPES.join(', ')}), front y back no vacíos; hint opcional; tags es una lista de textos. Cloze usa ___ en front y la respuesta completa en back.
+Ejemplos y nota (en todas las tarjetas de vocabulario, expresiones y gramática):
+- example: UNA frase natural en alemán, nivel A2–B1, que use la palabra o la estructura tal cual. Sale en la tarjeta al dar la vuelta, así que corta y clara.
+- examples: 3 o 4 frases más, cada una en un contexto distinto (casa, trabajo/estudios, amigos, viajes, música…), con el formato "frase en alemán | traducción al español". No repitas la de example.
+- note: opcional y breve, en español, solo si ayuda de verdad: el caso que rige (an + acusativo, mit + dativo), si el verbo es separable o reflexivo, el plural o el género si es irregular, el registro (coloquial, formal), un falso amigo o una curiosidad útil. Si no hay nada útil, omítela.
+Las frases deben ser alemán correcto y natural; si dudas de una, no la pongas.
 Deja exercises como una lista vacía; se conserva únicamente por compatibilidad con paquetes antiguos.
 No uses HTML. Máximo 2.000 elementos y 2 MB. Incluye siempre cards y exercises. No cambies estos nombres de campos o tipos.
 Ejemplo válido:
