@@ -167,9 +167,7 @@
     </section>`;
   }
 
-  function habitSection(current,reward){
-    return `<section class="premios-card study-incentive-habit"><span class="premios-kicker">HÁBITOS</span><h3>Premio en juego</h3><p>Un ciclo de 21 días o más con criterio de éxito vale hasta 3 puntos: <strong>0 caídas = 3 · 1 = 1,5 · 2 = 0,75 · 3 o más = 0</strong>. El ciclo no se reinicia al caer; solo baja el premio.</p>${current?`<p><strong>${esc(current.title)}</strong> · ${reward.status==='none'?'Solo trofeo en este ciclo':reward.status==='earned'?reward.points+' puntos conseguidos':reward.status==='failed'?'Premio agotado; el reto continúa':'En juego: '+reward.potentialPoints.toLocaleString('es-ES',{maximumFractionDigits:2})+' pts · '+reward.item.failure+' caída'+(reward.item.failure===1?'':'s')}</p>`:''}</section>`;
-  }
+
 
   function historySection(snap,goal){
     const rows=snap.bonusRows.slice().sort((a,b)=>String(b.date).localeCompare(String(a.date))).slice(0,40);
@@ -183,15 +181,12 @@
     const mentalBonusRemaining=today>=P.MENTAL_BONUS_START_DAY?Math.max(0,P.MENTAL_BONUS_CAP_SECONDS-mentalBonusUsed):0;
     const since=P.effortStartDay(data),achievement=P.monthlyAchievements(state.sessions.filter(s=>s.date>=since),today).find(item=>item.month===today.slice(0,7));
     const snap=P.walletSnapshot(data),goal=P.activeGoal(data);
-    const habitats=(typeof root.habitAllChallenges==='function'?root.habitAllChallenges():data.habitChallenges||[]);
-    const current=habitats.find(h=>!H.itemFor(h)?.complete&&!h.deleted),reward=current?H.rewardStatus(current):null;
     content.innerHTML=`<div class="ajustes-group-label">Rachas y tarifas</div>
       ${streakSection(four,four.unified!==false)}
       ${earningSection(data,goal,mental,mentalBonusRemaining,today)}
       <div class="ajustes-group-label">Logros</div>
       ${monthSection(achievement,goal)}
       ${achievementsSection(data,snap,today)}
-      ${habitSection(current,reward)}
       <div class="ajustes-group-label">Historial</div>
       ${historySection(snap,goal)}`;
   }

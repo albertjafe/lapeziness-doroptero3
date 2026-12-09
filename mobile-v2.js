@@ -253,7 +253,6 @@
         // El registro por horas de hoy (antes solo en la portada clásica del iPad)
         // y, al lado, los toques de «Ola» y «Compulsión» (olas.js): siempre iguales, sin contador.
         '<div class="mv2-summary-actions"><button type="button" class="mv2-link mv2-sessions" onclick="openSesionesDetalle(this)">Sesiones de hoy ›</button>' +
-        '<button type="button" class="mv2-link mv2-habits-access" onclick="openHabitos()">Hábitos ›</button>' +
         (root.Olas ? '<span class="mv2-ola-pair">' + root.Olas.hoyButtonHtml() + (root.Olas.compulsionButtonHtml ? root.Olas.compulsionButtonHtml() : '') + '</span>' : '') + '</div></div></div>' +
       // Al volver de un hueco largo: ¿qué fue? (un toque; study-journey.js).
       (root.StudyJourney ? root.StudyJourney.hoyPromptHtml() : '') +
@@ -268,8 +267,8 @@
       // Alemán (29-11-2026): lo que toca hoy y «Repasar» a un toque, directo al repaso.
       (root.GermanStudy && root.GermanStudy.hoyCardHtml ? root.GermanStudy.hoyCardHtml() : '') +
       '</div><div class="mv2-col mv2-col-side">' +
-      // Hub: hábitos (día del reto, hoy, acciones y mantenimiento) y accesos a todo lo demás.
-      (root.HabitHub ? root.HabitHub.renderHoyCard() : '') +
+      // Hábitos sencillos (habits-simple.js): nombre y «Fallé hoy»; los días, en su página.
+      (root.HabitsSimple ? root.HabitsSimple.hoyCardHtml() : '') +
       // Deporte: tipo y minutos en un toque (body-log.js).
       (root.BodyLog ? root.BodyLog.sportCardHtml(data) : '') +
       '<nav class="mv2-tiles" aria-label="Accesos">' +
@@ -539,8 +538,6 @@
     let mins = {};
     try { mins = typeof root._statsMinsPorDia === 'function' ? root._statsMinsPorDia(new Date(gridStart.getTime() - 43200000), end) : {}; } catch (e) { mins = {}; }
     const events = eventsByDay(data), today = dayKey();
-    let actions = {};
-    try { actions = root.HabitHub && typeof root.habitAllChallenges === 'function' ? root.HabitHub.byDay(root.habitAllChallenges()) : {}; } catch (e) { actions = {}; }
     const waves = layer() === 'olas';
     const O = root.Olas, waveLoads = waves ? O.loadByDay(data) : null, waveFirst = waves ? O.firstDay(data) : null;
     let cells = '';
@@ -552,7 +549,7 @@
       const state = waves ? O.cellLabel(k, waveLoads, waveFirst, today) : (m ? fmtMin(m) : 'sin estudio');
       cells += '<button type="button" class="mv2-day ' + tone + (other ? ' other' : '') + (k === today ? ' today' : '') + '" data-day="' + k + '" aria-label="' + d.getDate() + ' de ' + MONTHS[d.getMonth()] + ': ' + state + (ev ? ', ' + ev.length + ' evento' + (ev.length > 1 ? 's' : '') : '') + '">' +
         '<span>' + d.getDate() + '</span>' + (ev ? '<i class="mv2-ev" aria-hidden="true"></i>' : '') +
-        (actions[k] ? '<i class="mv2-act' + (actions[k].every(x => x.action.doneAt) ? ' is-done' : '') + '" aria-hidden="true"></i>' : '') + '</button>';
+        '</button>';
     }
     let monthTotal = 0; Object.keys(mins).forEach(k => { if (parseDay(k).getMonth() === month && parseDay(k).getFullYear() === year) monthTotal += mins[k]; });
     const upcoming = Object.keys(events).filter(k => k >= today).sort().flatMap(k => events[k].map(e => ({ k, e }))).slice(0, 5);
@@ -575,7 +572,7 @@
         '<div><b>' + MONTHS[month].charAt(0).toUpperCase() + MONTHS[month].slice(1) + ' ' + year + '</b><small>' + esc(sub) + '</small></div>' +
         '<button type="button" class="mv2-cal-nav" onclick="MobileV2.calMove(1)" aria-label="Mes siguiente">›</button></div>' + layers +
         '<div class="mv2-cal-grid" role="grid">' + ['L', 'M', 'X', 'J', 'V', 'S', 'D'].map(w => '<span class="mv2-wd">' + w + '</span>').join('') + cells + '</div>' +
-        '<div class="mv2-legend">' + legend + '<span class="mv2-legend-ev"><i class="mv2-ev"></i>Evento</span><span class="mv2-legend-ev"><i class="mv2-act"></i>Acción</span></div>' +
+        '<div class="mv2-legend">' + legend + '<span class="mv2-legend-ev"><i class="mv2-ev"></i>Evento</span></div>' +
         (weekText ? '<p class="mv2-ola-week">' + esc(weekText) + '</p>' : '') + '</div>' +
       '<div class="mv2-card"><div class="mv2-line"><span class="mv2-lbl">Próximos eventos</span><button type="button" class="mv2-link" onclick="openAddEvento()">＋ Añadir</button></div>' + evRows +
         '<button type="button" class="mv2-link mv2-more" onclick="MobileV2.calClassic(true)">Lista completa, hábitos y Google ›</button></div>';
@@ -595,11 +592,7 @@
     const stack = Object.entries(byWork).sort((a, b) => b[1] - a[1]).map(([, m], i) => '<i style="flex:' + m + ';background:' + shades[i % shades.length] + '"></i>').join('');
     const ev = (eventsByDay(data)[key] || []).map(e => '<button type="button" class="mv2-seg is-event" onclick="MobileV2.closeSheet(\'mv2DaySheet\');openEditEvento(\'' + jsArg(e.id) + '\')"><span>★ ' + esc(e.nombre || 'Evento') + '</span><b>›</b></button>').join('');
     let habits = '';
-    try {
-      const list = typeof root.habitAllChallenges === 'function' ? root.habitAllChallenges() : [];
-      habits = list.map(h => ({ h, st: root.habitCalendarDayState(h, key, dayKey()) })).filter(x => x.st === 'success' || x.st === 'failure' || x.st === 'current')
-        .map(x => (x.st === 'success' ? '✓ ' : x.st === 'failure' ? '✗ ' : '• ') + esc(x.h.title || 'Hábito')).join(' · ');
-    } catch (e) {}
+    try { habits = root.HabitsSimple ? esc(root.HabitsSimple.dayLine(data, key)) : ''; } catch (e) {}
     let flashes = 0;
     try { flashes = (typeof root.getAllDestellos === 'function' ? root.getAllDestellos() : []).filter(f => dayKey(new Date(f.date)) === key).length; } catch (e) {}
     let waveLine = '';
@@ -607,19 +600,13 @@
     let bodyLine = '';
     try { bodyLine = root.BodyLog ? root.BodyLog.dayLine(data, key) : ''; } catch (e) {}
     const extras = [habits, flashes ? '✨ ' + flashes + (flashes === 1 ? ' destello' : ' destellos') : '', esc(waveLine), esc(bodyLine)].filter(Boolean).join(' · ');
-    let acts = '';
-    try {
-      const H = root.HabitHub;
-      const list = H && typeof root.habitAllChallenges === 'function' ? (H.byDay(root.habitAllChallenges())[key] || []) : [];
-      if (list.length) acts = '<div class="mv2-day-acts"><span class="mv2-lbl">Acciones de hábitos</span>' + list.map(({ habit, action }) => H.actionRowHtml(habit, action, false)).join('') + '</div>';
-    } catch (e) {}
     const title = WEEKDAYS[d.getDay()].charAt(0).toUpperCase() + WEEKDAYS[d.getDay()].slice(1) + ' ' + d.getDate() + ' ' + MONTHS_SHORT[d.getMonth()];
     sheet('mv2DaySheet', title,
       '<div class="mv2-day-total"><span class="mv2-muted">Estudiado</span><b>' + (total ? fmtDur(total) : '—') + '</b></div>' +
       (stack ? '<div class="mv2-stack">' + stack + '</div>' : '') + ev +
       (segs.length ? segs.map(sg => '<button type="button" class="mv2-seg is-study" onclick="MobileV2.closeSheet(\'mv2DaySheet\');openSesionesDetalle(this,\'' + key + '\')"><span>' + hhmm(sg.start) + '–' + hhmm(sg.end) + ' · ' + esc(sg.label) + '</span><b>' + fmtMin(sg.mins) + ' ›</b></button>').join('') +
         '<p class="mv2-muted mv2-seg-hint">Toca un tramo para cambiarlo o eliminarlo.</p>' : '<p class="mv2-muted">Sin tramos con hora este día.</p>') +
-      acts + (extras ? '<p class="mv2-muted">' + extras + '</p>' : '') +
+      (extras ? '<p class="mv2-muted">' + extras + '</p>' : '') +
       '<div class="mv2-sheet-actions"><button type="button" onclick="MobileV2.closeSheet(\'mv2DaySheet\');openAddEventoOnDate(\'' + key + '\')">＋ Evento</button>' +
       '<button type="button" class="primary" onclick="MobileV2.closeSheet(\'mv2DaySheet\');MobileV2.editDay(\'' + key + '\')">Editar este día</button></div>');
     const daySheet = doc.getElementById('mv2DaySheet');

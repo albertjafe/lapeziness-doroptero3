@@ -7,32 +7,15 @@ async function prepare(page){
  await page.goto('/');await page.waitForFunction(()=>window.StudyIncentives&&window.setCronoCalendarObjectivesMode);
  await page.evaluate(()=>showView('cronometro'));
 }
-for(const [width,height] of [[834,1194],[1194,834]])test(`iPad ${width}x${height}: habits, reward agreement and accessible study achievements`,async({page})=>{
+for(const [width,height] of [[834,1194],[1194,834]])test(`iPad ${width}x${height}: reward agreement and accessible study achievements`,async({page})=>{
  test.setTimeout(45000);await page.setViewportSize({width,height});await prepare(page);
- await page.getByRole('tab',{name:'Hábitos',exact:true}).click();
- await page.getByRole('button',{name:'Crear hábito',exact:true}).click();
- await page.locator('#habitTitleInput').fill('Evitar el móvil al despertar');
- await page.locator('#habitModeToggle [data-mode="avoid"]').click();
- await page.locator('#habitCriteriaInput').fill('Dejar el móvil fuera hasta desayunar');
- await expect(page.locator('#habitEffortRewardNote')).toContainText('0 caídas = 3 puntos');
- await page.getByRole('button',{name:'Guardar hábito',exact:true}).click();
- expect(await page.evaluate(()=>db.habitChallenges[0].effortReward)).toMatchObject({version:2,points:3,durationDays:21,mode:'avoid',failurePoints:[3,1.5,.75,0]});
- await page.getByRole('button',{name:'Ver detalles y reglas de Evitar el móvil al despertar',exact:true}).click();
- await expect(page.locator('#view-habitos')).toHaveClass(/active/);
- await expect(page.locator('#view-habitos .hp-rules')).toContainText('0 caídas = 3 puntos');
- await expect(page.locator('#view-habitos .hp-next')).toContainText('Premio en juego: 3 puntos');
- await page.getByRole('button',{name:'Editar hábito',exact:true}).click();
- await expect(page.locator('#habitDurationInput')).toBeDisabled();await expect(page.locator('#habitCriteriaInput')).toBeDisabled();
- await page.getByRole('button',{name:'Cancelar',exact:true}).click();
  await page.evaluate(()=>openPremios());
  await expect(page.locator('#view-premios')).toHaveClass(/active/);
  await expect(page.locator('#studyIncentivesContent')).toContainText('Se congela');
- await expect(page.locator('#studyIncentivesContent')).toContainText('El ciclo no se reinicia al caer');
  const box=await page.locator('#studyIncentivesContent').boundingBox();expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(width+1);
  await page.screenshot({path:`.ai/runtime/incentives-${width}x${height}.png`});
  await page.evaluate(()=>closePremios());
  await page.reload();await page.waitForFunction(()=>window.PianoRewards&&window.StudyIncentives);
- expect(await page.evaluate(()=>db.habitChallenges[0].effortReward.points)).toBe(3);
  expect(await page.evaluate(()=>PianoRewards.walletSnapshot(db).points)).toBe(0);
 });
 test('a completed avoid cycle contributes once, survives reload and appears in both money surfaces',async({page})=>{

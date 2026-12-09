@@ -1,7 +1,7 @@
 // ─── DATA ───────────────────────────────────────────────────────────────────
 
 const DB_KEY = 'alberto_piano_v2';
-const APP_VERSION = '2026-12-04-caprichos-v552';
+const APP_VERSION = '2026-12-09-habitos-sencillos-v553';
 // Auth & sync globals — declared with var to avoid TDZ errors
 var _authMode = 'login';
 var _sbClient = null;
@@ -1087,7 +1087,7 @@ const VIEW_CONTEXT = {
   concursos: { eyebrow: 'Concursos, festivales y becas', title: 'Oportunidades' },
   ajustes: { eyebrow: 'Cuenta, aspecto y datos', title: 'Ajustes' },
   premios: { eyebrow: 'Hucha, rachas y logros', title: 'Premios' },
-  habitos: { eyebrow: 'Normas, días y colección', title: 'Hábitos' }
+  habitos: { eyebrow: 'Días cumplidos y fallos', title: 'Hábitos' }
 };
 
 function updateHeaderNextEvent(headerSub, name) {
@@ -21409,6 +21409,12 @@ function habitTrophyHtml(input) {
 }
 
 function renderHabitChallenge() {
+  // Hábitos sencillos (dic 2026): sin trofeos en el cronómetro.
+  if (window.HabitsSimple) {
+    document.querySelectorAll('[data-habit-slot]').forEach(slot => { if (slot.innerHTML) slot.innerHTML = ''; slot.hidden = true; });
+    renderHabitChallenge._dayKey = habitDayKey();
+    return;
+  }
   const active = habitActiveChallenges();
   const habits = [active.find(habit => !habit.reopenOf), active.find(habit => habit.reopenOf)].filter(Boolean);
   document.querySelectorAll('[data-habit-slot]').forEach(slot => {

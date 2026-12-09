@@ -41,8 +41,7 @@
 <link rel="stylesheet" href="oportunidades.css?v=483">
 <link rel="stylesheet" href="habit-trophies.css?v=512">
 <link rel="stylesheet" href="effort-incentives.css?v=440">
-<link rel="stylesheet" href="habits-page.css?v=538">
-<link rel="stylesheet" href="habit-hub.css?v=542">
+<link rel="stylesheet" href="habits-simple.css?v=553">
 <link rel="stylesheet" href="session-passages.css?v=547">
 <link rel="stylesheet" href="tasks-today.css?v=518">
 <link rel="stylesheet" href="study-journey.css?v=476">
@@ -1113,8 +1112,6 @@
     <div class="ajustes-group-label">Hucha</div>
     <section class="german-card german-goal premios-wallet" id="germanSharedGoal" aria-label="Hucha y objetivos de compra"></section>
     <div id="studyIncentivesContent" class="premios-content"></div>
-    <div class="ajustes-group-label">Hábitos</div>
-    <button type="button" class="premios-habits-link" onclick="openHabitos()"><span><strong>Tus hábitos</strong><small>Normas, días cumplidos, lo siguiente y la colección de trofeos</small></span><span aria-hidden="true">›</span></button>
   </div>
 </div>
 
@@ -1984,85 +1981,6 @@
   </div>
 </div>
 
-<!-- MODAL: acciones tras una caída (habit-hub.js) -->
-<div class="modal-overlay" id="modalHabitAction">
-  <div class="modal hla-modal">
-    <div class="habit-modal-kicker" id="hlaHabit">Hábito</div>
-    <div class="modal-title" id="hlaTitle">Recaída apuntada</div>
-    <p class="hrb-intro" id="hlaIntro"></p>
-    <label class="habit-modal-field" id="hlaNoteWrap" for="hlaNote">
-      <span>Qué pasó <small>(opcional: servirá para mejorar el reglamento)</small></span>
-      <textarea id="hlaNote" class="modal-input" maxlength="300" placeholder="Ej. cogí el móvil de la mesilla al despertarme"></textarea>
-    </label>
-    <div class="hla-list" id="hlaList"></div>
-    <label class="habit-modal-field" for="hlaCustom">
-      <span>Otra acción <small>(opcional, para hoy)</small></span>
-      <input type="text" id="hlaCustom" class="modal-input" maxlength="200" placeholder="Ej. dejar el cargador en el pasillo">
-    </label>
-    <button type="button" class="hla-reopen" id="hlaReopen" onclick="HabitHub.reopenNow()" hidden>Ya es una recaída · reabrir el reto (21 días)</button>
-    <div class="modal-buttons">
-      <button class="modal-btn secondary" onclick="HabitHub.skip()">Ahora no</button>
-      <button class="modal-btn primary" onclick="HabitHub.accept()">Añadir a Hoy y al calendario</button>
-    </div>
-  </div>
-</div>
-
-<!-- MODAL: caída en un hábito terminado (mantenimiento) -->
-<div class="modal-overlay" id="modalHabitLapse">
-  <div class="modal hl-modal">
-    <div class="habit-modal-kicker" id="hlHabitName">Hábito</div>
-    <div class="modal-title">Registrar caída</div>
-    <p class="hrb-intro">Una caída no borra el reto ni el trofeo. Se apunta, y esa misma noche vuelves a la norma.</p>
-    <div class="habit-modal-field">
-      <span>Qué día</span>
-      <div class="hl-days">
-        <button type="button" class="hl-chip" id="hlToday" onclick="HabitMaintenance.setLapseDay(0)">Hoy</button>
-        <button type="button" class="hl-chip" id="hlYesterday" onclick="HabitMaintenance.setLapseDay(-1)">Ayer</button>
-        <input type="date" id="hlDate" class="modal-input" aria-label="Día de la caída" oninput="HabitMaintenance.syncChips()">
-      </div>
-    </div>
-    <label class="habit-modal-field" for="hlNote">
-      <span>Qué pasó <small>(opcional: servirá para mejorar el reglamento)</small></span>
-      <textarea id="hlNote" class="modal-input" maxlength="300" placeholder="Ej. me desperté a las 3, cogí el móvil de la mesilla para ver la hora"></textarea>
-    </label>
-    <div class="modal-buttons">
-      <button class="modal-btn secondary" onclick="closeModal('modalHabitLapse')">Cancelar</button>
-      <button class="modal-btn primary" onclick="HabitMaintenance.saveLapse()">Registrar caída</button>
-    </div>
-  </div>
-</div>
-
-<!-- MODAL: reglamento del hábito (lo redacta una IA; rige desde el día siguiente) -->
-<div class="modal-overlay" id="modalHabitRulebook">
-  <div class="modal hrb-modal">
-    <div class="habit-modal-kicker" id="hrbHabitName">Hábito</div>
-    <div class="modal-title">Reglamento del hábito</div>
-    <p class="hrb-intro" id="hrbIntro"></p>
-
-    <section class="hrb-step">
-      <h4><span>1</span>Pide el reglamento a la IA</h4>
-      <label class="habit-modal-field" for="hrbCases">
-        <span>Casos que te hacen dudar o contexto nuevo <small>(opcional)</small></span>
-        <textarea id="hrbCases" class="modal-input" maxlength="2000" placeholder="Ej. ¿Y si estoy en el tren y necesito el billete? ¿Y si no tengo piano esa mañana?"></textarea>
-      </label>
-      <button type="button" class="hrb-copy" id="hrbCopyBtn" onclick="HabitRulebook.copyPrompt()">Copiar petición para la IA</button>
-      <small class="habit-field-note" id="hrbCopyNote" role="status" aria-live="polite"></small>
-      <textarea id="hrbPromptFallback" class="modal-input hrb-fallback" readonly hidden aria-label="Petición para la IA"></textarea>
-    </section>
-
-    <section class="hrb-step">
-      <h4><span>2</span>Pega aquí su respuesta</h4>
-      <textarea id="hrbPaste" class="modal-input hrb-paste" aria-label="Respuesta de la IA" placeholder="REGLAMENTO&#10;REGLA: …&#10;ES RECAÍDA:&#10;- …&#10;…&#10;FIN" oninput="HabitRulebook.preview()"></textarea>
-      <div id="hrbPreview" aria-live="polite"></div>
-    </section>
-
-    <div class="modal-buttons">
-      <button class="modal-btn secondary" onclick="closeModal('modalHabitRulebook')">Cancelar</button>
-      <button class="modal-btn primary" id="hrbSaveBtn" onclick="HabitRulebook.save()" disabled>Guardar</button>
-    </div>
-  </div>
-</div>
-
 <div class="modal-overlay" id="modalQuickSolidez">
   <div class="modal quick-sol-modal">
     <div class="quick-sol-kicker">Registro rápido</div>
@@ -2615,7 +2533,7 @@
 <script src="push-client.js?v=530"></script>
 <script src="crono-state-store.js?v=397"></script>
 <script src="study-edit.js?v=505"></script>
-<script src="app.js?v=547"></script>
+<script src="app.js?v=553"></script>
 <script src="manual-study-activity.js?v=511"></script>
 <script src="chamber-factor-migration.js?v=430"></script>
 <script src="obra-grouping-migration.js?v=515"></script>
@@ -2643,18 +2561,15 @@
 <script src="copy-check.js?v=482"></script>
 <script src="ipad-today.js?v=461"></script>
 <script src="google-calendar.js?v=342"></script>
-<script src="timer-objectives.js?v=514"></script>
-<script src="habit-rulebook.js?v=476"></script>
-<script src="habit-maintenance.js?v=542"></script>
-<script src="habit-hub.js?v=542"></script>
+<script src="timer-objectives.js?v=553"></script>
 <script src="study-journey.js?v=476"></script>
 <script src="diario-sections.js?v=537"></script>
 <script src="diario.js?v=547"></script>
 <script src="session-passages.js?v=547"></script>
 <script src="crono-minimal.js?v=547"></script>
-<script src="habits-page.js?v=538"></script>
+<script src="habits-simple.js?v=553"></script>
 <script src="obra-select-picker.js?v=468"></script>
-<script src="effort-incentives-ui.js?v=513"></script>
+<script src="effort-incentives-ui.js?v=553"></script>
 <script src="metronome.js?v=368"></script>
 <script src="study-ledger-sync.js?v=434"></script>
 
@@ -2676,7 +2591,7 @@
 <script src="body-log.js?v=501"></script>
 <script src="caprichos.js?v=552"></script>
 <script src="tasks-today.js?v=518"></script>
-<script src="mobile-v2.js?v=552"></script>
+<script src="mobile-v2.js?v=553"></script>
 </body>
 <script>
   // Activation/reload belongs exclusively to UpdateSafety.

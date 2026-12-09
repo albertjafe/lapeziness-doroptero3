@@ -576,6 +576,8 @@
   function renderTracker() {
     const panel = trackerPanel();
     if (!panel) return;
+    // Hábitos sencillos (dic 2026): nombre y «Fallé hoy»; la cuadrícula está en su página.
+    if (window.HabitsSimple) { panel.innerHTML = window.HabitsSimple.compactHtml(); return; }
     const habits = typeof window.habitActiveChallenges === 'function'
       ? window.habitActiveChallenges()
       : (typeof window.habitActiveChallenge === 'function' && window.habitActiveChallenge() ? [window.habitActiveChallenge()] : []);

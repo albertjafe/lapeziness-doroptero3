@@ -1,0 +1,50 @@
+/* Hábitos sencillos (habits-simple.js): un botón por hábito y una cuadrícula de
+   días (verde = cumplido, rojo = fallo). Solo variables del tema. */
+.hs-card { display: grid; gap: 8px; }
+.hs-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; }
+.hs-row + .hs-row { border-top: 1px solid var(--border); }
+.hs-name { min-width: 0; font-size: 15px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hs-today {
+  flex: none; font: inherit; font-size: 13px; font-weight: 650; min-height: 36px; padding: 6px 12px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--bg2, var(--bg)); color: var(--text2, var(--text)); -webkit-tap-highlight-color: transparent;
+}
+.hs-today.is-fail { border-color: color-mix(in srgb, var(--red) 55%, transparent); background: color-mix(in srgb, var(--red) 14%, transparent); color: var(--text); }
+
+.habits-body { max-width: 860px; margin: 0 auto; }
+.hs-page { display: grid; gap: 14px; padding-bottom: 24px; }
+.hs-habit { display: grid; gap: 12px; padding: 16px; border-radius: 16px; background: var(--bg2, var(--bg)); border: 1px solid var(--border); }
+.hs-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.hs-head h3 { margin: 0; font-family: inherit; font-size: 17px; font-weight: 700; color: var(--text); min-width: 0; }
+.hs-grid { display: flex; gap: 4px; justify-content: flex-start; overflow: hidden; }
+.hs-col { display: grid; grid-template-rows: 14px repeat(7, auto); gap: 4px; flex: 1 1 0; max-width: 26px; min-width: 0; }
+.hs-month { font-size: 10px; line-height: 14px; color: var(--text3, var(--text2)); white-space: nowrap; overflow: visible; }
+.hs-sq { display: block; aspect-ratio: 1; width: 100%; border-radius: 4px; border: 0; padding: 0; margin: 0; background: color-mix(in srgb, var(--text) 6%, transparent); }
+button.hs-sq { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+/* styles.css da a todo botón 44 px de alto mínimo: aquí el cuadrado manda. */
+.hs-grid .hs-sq { min-height: 0; min-width: 0; height: auto; }
+.hs-sq.is-ok { background: var(--green); }
+.hs-sq.is-fail { background: var(--red); }
+.hs-sq.is-today { background: transparent; box-shadow: inset 0 0 0 2px var(--green); }
+.hs-sq.is-future { background: transparent; }
+.hs-sq.is-none { background: color-mix(in srgb, var(--text) 4%, transparent); }
+button.hs-sq:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.hs-legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 13px; color: var(--text2, var(--text)); }
+.hs-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.hs-legend .hs-sq { width: 12px; height: 12px; }
+.hs-hint, .hs-empty { margin: 0; font-size: 13px; color: var(--text3, var(--text2)); }
+.hs-edit-row { display: flex; gap: 8px; }
+.hs-title-input, .hs-add input {
+  flex: 1; min-width: 0; font: inherit; font-size: 16px; color: var(--text); background: var(--bg, transparent); border: 1px solid var(--border);
+  border-radius: 10px; padding: 8px 10px; min-height: 42px; box-sizing: border-box;
+}
+.hs-remove, .hs-add button, .hs-edit-toggle {
+  font: inherit; font-size: 14px; font-weight: 650; min-height: 42px; padding: 6px 14px; border-radius: 10px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--bg2, var(--bg)); color: var(--text);
+}
+.hs-remove { color: var(--red); }
+.hs-add { display: flex; gap: 8px; }
+.hs-edit-toggle { justify-self: start; background: none; color: var(--accent); border-color: transparent; padding-left: 0; }
+
+.hs-compact { display: grid; gap: 4px; padding: 12px 14px; }
+.hs-compact-head { display: flex; justify-content: space-between; align-items: center; font: inherit; font-size: 15px; border: 0; background: none; color: var(--text); padding: 4px 0; cursor: pointer; }
+.hs-compact-head span { color: var(--accent); font-size: 18px; }
