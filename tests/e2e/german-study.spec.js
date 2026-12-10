@@ -131,6 +131,45 @@ test('one example on the card and the rest, with a note, in «Más ejemplos ›�
   expect(errors).toEqual([]);
 });
 
+test('listen and translate: a random example plays, the typed Spanish is compared and the time counts', async ({ page }) => {
+  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  await page.addInitScript(() => {
+    window.__spoken = [];
+    const fake = { speak: u => window.__spoken.push({ text: u.text, rate: u.rate }), cancel() {}, getVoices: () => [], addEventListener() {} };
+    Object.defineProperty(window, 'speechSynthesis', { configurable: true, get: () => fake });
+    window.SpeechSynthesisUtterance = function(text) { this.text = text; };
+  });
+  await prepare(page);
+  await importPack(page, { schema: 'german-study-pack.v1', metadata: { title: 'Clase 4' }, cards: [
+    { type: 'es_de', front: 'derretir', back: 'schmelzen', example: 'Der Schnee schmilzt.', examples: ['Das Eis schmilzt in der Sonne. | El hielo se derrite al sol.'] },
+  ], exercises: [] });
+  await page.locator('#view-deutsch [data-dk="listen"]').click();
+  const sheet = page.locator('#dkSheet');
+  await expect(sheet.locator('#dkSheetTitle')).toHaveText('Escuchar y traducir');
+  // Suena al abrir; el texto en alemán no se ve hasta pedirlo o corregir.
+  await expect.poll(() => page.evaluate(() => window.__spoken.map(x => x.text))).toEqual(['Das Eis schmilzt in der Sonne.']);
+  await expect(sheet.locator('.dk-listen-de')).toHaveCount(0);
+  await sheet.locator('[data-dk="listen-slow"]').click();
+  await expect.poll(() => page.evaluate(() => window.__spoken.at(-1).rate)).toBe(0.7);
+  await sheet.locator('#dkListenAnswer').fill('el hielo se derrite con el sol');
+  await sheet.locator('#dkListenAnswer').press('Enter');
+  await expect(sheet.locator('.dk-listen-verdict')).toContainText('Bien');
+  await expect(sheet.locator('.dk-listen-de')).toHaveText('Das Eis schmilzt in der Sonne.');
+  await expect(sheet.locator('.dk-listen-line').last()).toContainText('El hielo se derrite al sol.');
+  await expect(sheet.locator('.dk-listen-card')).toContainText('schmelzen');
+  // «No lo sé» enseña la traducción y propone repetirla más tarde.
+  await sheet.locator('[data-dk="listen-next"]').click();
+  await sheet.locator('[data-dk="listen-skip"]').click();
+  await expect(sheet.locator('.dk-listen-verdict')).toContainText('Sin respuesta');
+  await expect(sheet.locator('[data-dk="listen-again"]')).toHaveClass(/dk-primary/);
+  await page.waitForTimeout(1300);
+  await sheet.locator('[data-dk="sheet-close"]').click();
+  await expect(sheet).toBeHidden();
+  await expect.poll(() => page.evaluate(() => db.germanStudy.sessions.filter(s => s.mode === 'listen' && s.endedAt).length)).toBe(1);
+  expect(await seconds(page)).toBeGreaterThan(0);
+  expect(errors).toEqual([]);
+});
+
 test('«Ya la sé»: a new card leaves the queue from the review, and a deck list strikes known words', async ({ page }) => {
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   await prepare(page);
