@@ -223,6 +223,35 @@ describe('Deutsch examples (one on the card, more in the sheet)', () => {
   });
 });
 
+describe('Deutsch listen and translate', () => {
+  it('takes only example lines with a Spanish translation, once each, and skips deleted cards', () => {
+    const pool = C.listenPool([
+      { id: 'a', example: 'Ich warte.', more: 'Das Eis schmilzt. | El hielo se derrite.\nOhne Übersetzung\nDas Eis schmilzt. | Repetida.' },
+      { id: 'b', deletedAt: 1, more: 'Weg. | Fuera.' },
+      { id: 'c' },
+    ]);
+    expect(pool.map(x => [x.cardId, x.de, x.es])).toEqual([['a', 'Das Eis schmilzt.', 'El hielo se derrite.']]);
+    expect(pool[0].id).toMatch(/^a#/);
+  });
+
+  it('orients without grading: accents, case, typos, word stems and small synonyms do not matter', () => {
+    const ref = 'El chocolate se ha derretido en el coche.';
+    expect(C.checkTranslation('el chocolate se ha derretido en el coche', ref)).toMatchObject({ level: 'ok', exact: true });
+    expect(C.checkTranslation('El chocolate se derritió en el auto', ref).level).toBe('ok');
+    expect(C.checkTranslation('Te veo manana en la uni', 'Te veo mañana en la universidad.').level).toBe('ok');
+    expect(C.checkTranslation('la cosa de la mesa es mia', 'Esa cosa de ahí, en la mesa, es mía.').level).toBe('close');
+    expect(C.checkTranslation('no sé', 'Esa cosa de ahí, en la mesa, es mía.').level).toBe('off');
+    expect(C.checkTranslation('   ', 'Algo.').level).toBe('empty');
+  });
+
+  it('marks which words matched on both sides, keeping the original spelling', () => {
+    const r = C.checkTranslation('El hielo se funde', '¿El hielo se derrite?');
+    expect(r.reference).toEqual([{ w: '¿El', ok: true }, { w: 'hielo', ok: true }, { w: 'se', ok: true }, { w: 'derrite?', ok: false }]);
+    expect(r.answer.map(t => t.ok)).toEqual([true, true, true, false]);
+    expect(r.level).toBe('close');
+  });
+});
+
 describe('Deutsch Anki .apkg import', () => {
   it('reads a legacy collection: templates, reversed card, clozes, progress and suspension', async () => {
     const r = A.parseCollection(await legacyApkg(), await libs(), { now: T0 });

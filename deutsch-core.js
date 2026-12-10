@@ -425,6 +425,82 @@
     return { example, examples, note, extra, sheet: !!(examples.length || note || (example && extra)) };
   }
 
+  // ---------- Escuchar y traducir ----------
+  // Las frases con traducción guardada («alemán | español» en «Más ejemplos»).
+  // El ejemplo de la tarjeta no tiene traducción, así que no entra.
+  function listenPool(cards) {
+    const out = [];
+    for (const c of cards || []) {
+      if (!c || c.deletedAt) continue;
+      const seen = new Set();
+      for (const e of parseExamples(c.more)) {
+        if (!e.es || seen.has(e.de)) continue;
+        seen.add(e.de);
+        out.push({ id: c.id + '#' + hash(e.de), cardId: c.id, de: e.de, es: e.es });
+      }
+    }
+    return out;
+  }
+  // Una traducción no se puede corregir a máquina con seguridad: se compara con
+  // la guardada palabra a palabra (sin tildes ni mayúsculas, con erratas de una
+  // letra y la misma raíz) y se da una orientación, no una nota. Decides tú.
+  const ES_STOP = new Set(('a al ante con de del el en es la las le les lo los me mi mis nos o os para por que se si su sus te tu tus un una unas uno unos y ya ' +
+    'yo tú el ella ello ellos ellas usted ustedes nosotros vosotros este esta esto ese esa eso estos estas esos esas muy he has ha hemos habéis han').split(' ').map(w => w.normalize('NFD').replace(/[̀-ͯ]/g, '')));
+  const ES_SAME = { tele: 'television', tv: 'television', auto: 'coche', carro: 'coche', uni: 'universidad', facultad: 'universidad', vale: 'ok', okay: 'ok', chico: 'nino', chica: 'nina', crio: 'nino' };
+  function normWord(w) {
+    const n = String(w || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9ñ]+/g, '');
+    return ES_SAME[n] || n;
+  }
+  function editDistance(a, b, max) {
+    if (Math.abs(a.length - b.length) > max) return max + 1;
+    let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) {
+      const cur = [i];
+      let best = i;
+      for (let j = 1; j <= b.length; j++) {
+        cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        best = Math.min(best, cur[j]);
+      }
+      if (best > max) return max + 1;
+      prev = cur;
+    }
+    return prev[b.length];
+  }
+  function sameWord(a, b) {
+    if (!a || !b) return false;
+    if (a === b) return true;
+    const short = Math.min(a.length, b.length);
+    if (short < 4) return false;
+    // Misma raíz: «derrite» / «derretir», «cosas» / «cosa», «visto» / «vista».
+    let k = 0;
+    while (k < short && a[k] === b[k]) k++;
+    if (k >= Math.max(4, short - 2)) return true;
+    return editDistance(a, b, short >= 8 ? 2 : 1) <= (short >= 8 ? 2 : 1);
+  }
+  function tokens(text) {
+    // Se enseña tal cual (con su puntuación); se compara sin ella.
+    return String(text || '').split(/\s+/).filter(Boolean).map(w => ({ w, n: normWord(w) })).filter(t => t.n);
+  }
+  function checkTranslation(answer, reference) {
+    const ans = tokens(answer), ref = tokens(reference);
+    const content = list => { const c = list.filter(t => !ES_STOP.has(t.n)); return c.length ? c : list; };
+    const used = new Set();
+    // Cada palabra de la referencia busca su pareja en lo escrito (una vez).
+    for (const r of ref) {
+      const i = ans.findIndex((a, j) => !used.has(j) && sameWord(a.n, r.n));
+      r.ok = i >= 0;
+      if (i >= 0) { used.add(i); ans[i].ok = true; }
+    }
+    for (const a of ans) a.ok = !!a.ok;
+    const refC = content(ref), ansC = content(ans);
+    const recall = refC.length ? refC.filter(t => t.ok).length / refC.length : 0;
+    const precision = ansC.length ? ansC.filter(t => t.ok).length / ansC.length : 0;
+    const score = ans.length ? 0.75 * recall + 0.25 * precision : 0;
+    const exact = ans.map(t => t.n).join(' ') === ref.map(t => t.n).join(' ');
+    const level = !ans.length ? 'empty' : exact || score >= 0.85 ? 'ok' : score >= 0.5 ? 'close' : 'off';
+    return { level, score, exact, answer: ans.map(t => ({ w: t.w, ok: t.ok })), reference: ref.map(t => ({ w: t.w, ok: t.ok })) };
+  }
+
   // Añade lo leído a db.deutschCards sin duplicar (ids estables).
   function insert(store, parsed, now = Date.now(), { reverse = false } = {}) {
     store.decks = store.decks || []; store.cards = store.cards || [];
@@ -475,5 +551,6 @@
     fresh, answer, preview, formatInterval, buildStates, todayCounts, next,
     htmlToText, decodeEntities, clozeNumbers, clozeParts, plainCloze, hash, deckIdFor, textCardId,
     splitRows, parseText, parsePack, insert, exportText, parseExamples, examplesText, cardExtras,
+    listenPool, checkTranslation,
   };
 });

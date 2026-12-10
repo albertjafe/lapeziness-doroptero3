@@ -201,7 +201,7 @@
     if (!s) {
       const goal = activeGoal();
       s = T.create({ id: uid(), deviceId, goalId: goal ? goal.id : null, queue: [] });
-      s.mode = mode; s.activity = mode === 'free' ? 'free-study' : 'cards';
+      s.mode = mode; s.activity = mode === 'free' ? 'free-study' : mode === 'listen' ? 'listen' : 'cards';
       study().sessions.push(s);
     }
     activeId = s.id;
@@ -254,13 +254,13 @@
     voice = list.find(v => /^de[-_]DE/i.test(v.lang) && /premium|enhanced|anna|helena|petra|markus/i.test(v.name)) || list.find(v => /^de[-_]DE/i.test(v.lang)) || list.find(v => /^de/i.test(v.lang)) || null;
     return voice;
   }
-  function speak(text) {
+  function speak(text, rate = 0.95) {
     const synth = root.speechSynthesis;
     if (!synth || !text) return;
     try {
       synth.cancel();
       const u = new root.SpeechSynthesisUtterance(String(text).replace(/\[…\]|\[[^\]]*\]/g, '…'));
-      u.lang = 'de-DE'; u.rate = 0.95;
+      u.lang = 'de-DE'; u.rate = rate;
       const v = voice || pickVoice();
       if (v) u.voice = v;
       synth.speak(u);
@@ -518,7 +518,11 @@
       el.addEventListener('submit', onSheetSubmit);
       el.addEventListener('input', onSheetInput);
       el.addEventListener('change', onSheetChange);
-      el.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); closeSheet(); } });
+      el.addEventListener('keydown', e => {
+        if (e.key === 'Escape') { e.stopPropagation(); closeSheet(); return; }
+        // Intro corrige (Mayús+Intro, salto de línea); con el teclado en pantalla, «Hecho» hace lo mismo.
+        if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target.id === 'dkListenAnswer') { e.preventDefault(); checkListen(); }
+      });
       el.addEventListener('dragover', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { e.preventDefault(); el.classList.add('is-drop'); } });
       el.addEventListener('dragleave', () => el.classList.remove('is-drop'));
       el.addEventListener('drop', e => { el.classList.remove('is-drop'); const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) { e.preventDefault(); if (!$('dkImportFile')) openImport(); readImportFile(f); } });
@@ -539,6 +543,7 @@
     if (el) el.hidden = true;
     doc.documentElement.classList.remove('dk-sheet-open');
     pendingImport = null;
+    if (ls) endListen();
     if (reviewOpen()) paintReview(); else paint();
   }
 
@@ -555,6 +560,122 @@
         '<li>' + speakBtn(e.de) + '<div><p lang="de">' + esc(e.de) + '</p>' + (e.es ? '<small>' + esc(e.es) + '</small>' : '') + '</div></li>').join('') + '</ul>' : '') +
       (x.example && x.extra ? '<div class="dk-exs-extra">' + multiline(x.extra) + '</div>' : ''),
       'dk-sheet-examples');
+  }
+
+  // ---------- Escuchar y traducir ----------
+  // Suena una frase de «Más ejemplos» (las que tienen traducción) y escribes en
+  // español qué significa. La app la compara con la traducción guardada y te
+  // orienta («Bien», «Casi», «Compara»), sin notas ni recuentos: tú decides si
+  // la tenías o si quieres que vuelva a salir más tarde en esta misma tanda.
+  let ls = null;
+  const LISTEN_AGAIN_GAP = 4;
+  function listenItems(scope) {
+    const m = getModel();
+    const seen = c => c.known || (m.states.get(c.id) && m.states.get(c.id).phase !== 'new');
+    const all = K.listenPool(m.all);
+    const mine = K.listenPool(m.all.filter(seen));
+    return { all, mine, items: scope === 'all' || mine.length < 5 ? all : mine };
+  }
+  function shuffle(list) {
+    const a = list.slice();
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  }
+  async function openListen() {
+    const scope = store().settings.listenScope === 'all' ? 'all' : 'mine';
+    const pool = listenItems(scope);
+    if (!pool.all.length) {
+      openSheet('Escuchar y traducir', '<p class="dk-muted">Aún no hay frases con traducción. Salen de «Más ejemplos» de tus tarjetas (líneas «alemán | español»).</p>', 'dk-sheet-listen');
+      return;
+    }
+    ls = { scope, queue: shuffle(pool.items), item: null, result: null, showDe: false, answer: '' };
+    openSheet('Escuchar y traducir', '', 'dk-sheet-listen');
+    nextListen();
+    if (!(await ensureSession('listen'))) toast('El tiempo de esta sesión se cuenta en la otra pestaña.');
+  }
+  function endListen() {
+    ls = null;
+    try { root.speechSynthesis && root.speechSynthesis.cancel(); } catch (e) {}
+    const s = current();
+    if (s && s.mode === 'listen') finishSession(); else flush();
+  }
+  function nextListen() {
+    if (!ls) return;
+    if (!ls.queue.length) ls.queue = shuffle(listenItems(ls.scope).items);
+    ls.item = ls.queue.shift();
+    ls.result = null; ls.showDe = false; ls.answer = '';
+    paintListen();
+    speak(ls.item.de);
+    const input = $('dkListenAnswer');
+    if (input && !matchMedia('(pointer: coarse)').matches) input.focus();
+  }
+  function checkListen() {
+    if (!ls || !ls.item) return;
+    resumeIfPaused();
+    const input = $('dkListenAnswer');
+    ls.answer = input ? input.value.trim() : ls.answer;
+    ls.result = K.checkTranslation(ls.answer, ls.item.es);
+    paintListen();
+    const next = doc.querySelector('#dkSheetBody [data-dk="listen-next"].dk-primary, #dkSheetBody [data-dk="listen-again"].dk-primary');
+    if (next) next.focus();
+  }
+  const LISTEN_VERDICT = {
+    ok: ['is-ok', 'Bien', 'Coincide con la traducción guardada.'],
+    close: ['is-close', 'Casi', 'Se parece. Compara las palabras marcadas: puede que la tuya también valga.'],
+    off: ['is-off', 'Compara', 'Se parece poco a la traducción guardada. Puede ser otra forma de decirlo: decide tú.'],
+    empty: ['is-off', 'Sin respuesta', 'Aquí tienes lo que decía.'],
+  };
+  function paintListen() {
+    const body = $('dkSheetBody');
+    if (!ls || !ls.item || !body) return;
+    const it = ls.item, r = ls.result;
+    const card = store().cards.find(c => c.id === it.cardId);
+    const q = card ? (card.kind === 'cloze' ? K.plainCloze(card.front, card.ord, true) : card.front) : '';
+    const words = list => list.map(t => '<span class="' + (t.ok ? 'is-hit' : 'is-miss') + '">' + esc(t.w) + '</span>').join(' ');
+    const play = '<div class="dk-listen-play">' +
+      '<button type="button" class="dk-listen-big" data-dk="listen-play" aria-label="Escuchar la frase">' + speakerIcon + '<span>Escuchar</span></button>' +
+      '<button type="button" data-dk="listen-slow">Más despacio</button>' +
+      (r ? '' : '<button type="button" data-dk="listen-show-de" aria-pressed="' + (ls.showDe ? 'true' : 'false') + '">' + (ls.showDe ? 'Ocultar el texto' : 'Ver en alemán') + '</button>') + '</div>';
+    const de = ls.showDe || r ? '<p class="dk-listen-de" lang="de">' + esc(it.de) + '</p>' : '';
+    if (!r) {
+      body.innerHTML = play + de +
+        '<form id="dkListenForm" class="dk-listen-form" autocomplete="off">' +
+          '<label for="dkListenAnswer">¿Qué significa?</label>' +
+          '<textarea id="dkListenAnswer" class="dk-input" rows="2" lang="es" spellcheck="false" autocapitalize="sentences" placeholder="Escribe la frase en español" enterkeyhint="done">' + esc(ls.answer) + '</textarea>' +
+          '<div class="dk-sheet-actions"><button type="button" data-dk="listen-skip">No lo sé</button><span class="dk-grow"></span><button type="submit" class="dk-primary">Corregir <kbd>Intro</kbd></button></div>' +
+        '</form>';
+      return;
+    }
+    const v = LISTEN_VERDICT[r.level];
+    const again = r.level === 'off' || r.level === 'empty';
+    body.innerHTML = play + de +
+      '<div class="dk-listen-verdict ' + v[0] + '" role="status"><b>' + v[1] + '</b><span>' + v[2] + '</span></div>' +
+      (r.answer.length ? '<p class="dk-listen-line"><small>Tú</small><span>' + words(r.answer) + '</span></p>' : '') +
+      '<p class="dk-listen-line"><small>Traducción</small><span>' + words(r.reference) + '</span></p>' +
+      (card ? '<p class="dk-listen-card"><span>' + esc(q) + '</span> · <b lang="de">' + esc(card.back) + '</b></p>' : '') +
+      '<div class="dk-sheet-actions"><button type="button" data-dk="listen-again"' + (again ? ' class="dk-primary"' : '') + '>Otra vez más tarde</button><span class="dk-grow"></span>' +
+        '<button type="button" data-dk="listen-next"' + (again ? '' : ' class="dk-primary"') + '>' + (again ? 'La tenía · siguiente' : 'Siguiente') + '</button></div>' +
+      '<label class="dk-listen-scope"><input type="checkbox" id="dkListenAll"' + (ls.scope === 'all' ? ' checked' : '') + '> Incluir frases de tarjetas que aún no he visto</label>';
+  }
+  function onListenClick(act) {
+    if (!ls || !ls.item) return false;
+    resumeIfPaused();
+    if (act === 'listen-play') { speak(ls.item.de); return true; }
+    if (act === 'listen-slow') { speak(ls.item.de, 0.7); return true; }
+    if (act === 'listen-show-de') { const input = $('dkListenAnswer'); if (input) ls.answer = input.value; ls.showDe = !ls.showDe; paintListen(); return true; }
+    if (act === 'listen-skip') { const input = $('dkListenAnswer'); if (input) input.value = ''; checkListen(); return true; }
+    if (act === 'listen-next') { nextListen(); return true; }
+    if (act === 'listen-again') { ls.queue.splice(Math.min(LISTEN_AGAIN_GAP, ls.queue.length), 0, ls.item); nextListen(); return true; }
+    return false;
+  }
+  function setListenScope(all) {
+    if (!ls) return;
+    const s = store();
+    s.settings.listenScope = all ? 'all' : 'mine';
+    s.settings.updatedAt = new Date().toISOString();
+    invalidate(); touch();
+    ls.scope = s.settings.listenScope;
+    ls.queue = shuffle(listenItems(ls.scope).items.filter(x => x.id !== ls.item.id));
   }
 
   function deckOptions(selected) {
@@ -857,6 +978,7 @@
     if (!b) return;
     const act = b.dataset.dk, id = b.dataset.id;
     if (act === 'speak-text') return speak(b.dataset.text);
+    if (act.startsWith('listen-') && onListenClick(act)) return;
     if (act === 'sheet-close' || act === 'import-cancel') { if (act === 'import-cancel') { pendingImport = null; const out = $('dkImportPreview'); if (out) out.innerHTML = ''; return; } return closeSheet(); }
     if (act === 'paste-preview') {
       const text = ($('dkPaste') || {}).value || '';
@@ -908,6 +1030,7 @@
     e.preventDefault();
     const f = e.target;
     if (f.id === 'dkCardForm') return saveCardForm(f);
+    if (f.id === 'dkListenForm') return checkListen();
     if (f.id === 'dkSettingsForm') {
       const s = store(), data = new FormData(f);
       for (const k of ['newPerDay', 'reviewsPerDay']) { const n = Math.round(Number(data.get(k))); if (Number.isFinite(n) && n >= 0) s.settings[k] = Math.min(9999, n); }
@@ -934,6 +1057,7 @@
       if (!input.hidden) input.focus();
     }
     if (e.target.id === 'dkReverse' && pendingImport) showImportPreview(pendingImport.parsed);
+    if (e.target.id === 'dkListenAll') setListenScope(e.target.checked);
   }
 
   // ---------- Pantalla de Alemán ----------
@@ -991,7 +1115,7 @@
         '<button type="button" data-dk="stats"><span aria-hidden="true">▦</span>Progreso</button>' +
         '<button type="button" data-dk="settings"><span aria-hidden="true">⚙</span>Ajustes</button>' +
       '</nav>' + decks +
-      '<div class="dk-side">' + (s && s.mode === 'free' ? '' :
+      '<div class="dk-side">' + (m.all.length ? '<button type="button" class="dk-side-card dk-listen-entry" data-dk="listen"><span class="dk-eyebrow">Escuchar y traducir</span><b>¿Qué significa?</b><small>Oyes una frase de tus ejemplos y la escribes en español.</small></button>' : '') + (s && s.mode === 'free' ? '' :
         '<button type="button" class="dk-side-card" data-dk="free"><span class="dk-eyebrow">Estudio libre</span><b>Fuera de las tarjetas</b><small>Fichas, escuchar o hablar: el tiempo también cuenta.</small></button>') +
         hucha() + '</div>';
   }
@@ -1007,6 +1131,7 @@
     if (act === 'add') return openCardSheet(null);
     if (act === 'browse') return openBrowse('');
     if (act === 'stats') return openStats();
+    if (act === 'listen') return openListen();
     if (act === 'settings') return openSettings();
     if (act === 'deck-menu') return openDeckMenu(id);
     if (act === 'premios') { if (typeof root.openPremios === 'function') root.openPremios(); return; }
@@ -1094,6 +1219,7 @@
     hasActiveSession: () => Boolean(current()),
     open: () => root.showView('deutsch'),
     review: deckKey => openReview(deckKey || null),
+    listen: () => { root.showView('deutsch'); return openListen(); },
     openImport: () => { root.showView('deutsch'); openImport(); },
     openGoalManager,
     refreshMoney: () => { if (!reviewOpen() && !sheetOpen()) paint(); },

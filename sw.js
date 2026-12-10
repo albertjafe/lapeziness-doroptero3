@@ -1,4 +1,4 @@
-const CACHE = 'estudio-v553';
+const CACHE = 'estudio-v554';
 const SAFE_PROMOTION_MARKER = './__safe-promotion-v1';
 const ASSETS = [
   "./supabase-sdk-v2-116-0.js",
@@ -14,10 +14,10 @@ const ASSETS = [
   "./german-srs.js?v=378",
   "./german-import.js?v=552",
   "./german-session.js?v=404",
-  "./deutsch-core.js?v=552",
+  "./deutsch-core.js?v=554",
   "./deutsch-anki.js?v=545",
-  "./german-study.js?v=552",
-  "./deutsch.css?v=552",
+  "./german-study.js?v=554",
+  "./deutsch.css?v=554",
   "./german-study.css?v=545",
   "./concursos-dossier.js?v=483",
   "./concursos-dossier.css?v=481",
