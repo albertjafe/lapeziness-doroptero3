@@ -122,7 +122,8 @@ test('Aulas es una pantalla propia en la barra lateral, con su atajo Alt', async
   await expect(nav).toBeVisible();
   // Profesor salió de la barra en todas partes (nov 2026).
   await expect(page.locator('.nav-bottom .nav-btn[data-view="profesor"]')).toHaveCount(0);
-  await expect(page.locator('#aulasTodayCard')).toBeVisible();
+  // Hoy en el ordenador (dic 2026): la tarjeta de Aulas de Hoy v2.
+  await expect(page.locator('#mv2Hoy .mv2-aulas-head')).toBeVisible();
   if (process.env.CAPTURE_WINDOWS_AULAS) await page.screenshot({ path: 'test-results/windows-hoy.png' });
   const shortcut = await nav.getAttribute('title');
   const index = Number((shortcut || '').match(/Alt\+(\d)/)?.[1]);

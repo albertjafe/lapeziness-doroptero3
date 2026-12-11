@@ -26,6 +26,8 @@ async function prepare(page, options = {}) {
     contentType: 'application/javascript',
     body: '/* Supabase bloqueado en smoke tests */',
   }));
+  // Pruebas de la portada clásica de Hoy en el ordenador (con «Nuevo», Hoy usa las piezas v2).
+  if (options.classic) await page.addInitScript(() => localStorage.setItem('alberto_mobile_design', 'classic'));
   await page.addInitScript(data => {
     localStorage.setItem('alberto_piano_v2', JSON.stringify(data));
     localStorage.setItem('alberto_sync_v1', JSON.stringify({ localRevision: 0, dirtyRevision: 0, lastSyncedRevision: 0 }));
@@ -111,7 +113,7 @@ test('uses mouse navigation only on Windows and preserves the iPad navigation', 
 });
 
 test('shows today study time prominently and includes the running stopwatch', async ({ page }) => {
-  await prepare(page);
+  await prepare(page, { classic: true });
   await page.evaluate(() => showView('session'));
   const summary = page.locator('#sessionResumenCard');
   await expect(summary).toBeVisible();
@@ -403,7 +405,7 @@ test('adds manual study to today from the compact quick row', async ({ page }) =
 });
 
 test('adds custom study quickly and persists both history and timed detail', async ({ page }) => {
-  await prepare(page);
+  await prepare(page, { classic: true });
   await page.evaluate(() => showView('session'));
   await page.locator('.session-quick-disclosure > summary').click();
   await page.locator('.session-quick-study-detail').click();
@@ -450,7 +452,7 @@ test('adds custom study quickly and persists both history and timed detail', asy
 });
 
 test('adds manual study to today total immediately', async ({ page }) => {
-  await prepare(page);
+  await prepare(page, { classic: true });
   await page.evaluate(() => showView('session'));
   await page.locator('.session-quick-disclosure > summary').click();
   await page.locator('.session-quick-study-detail').click();
@@ -1332,7 +1334,7 @@ test('keeps large touch iPads in the two-row tablet layout', async ({ browser })
 });
 
 test('Hoy and Obras are the boundaries of touch swipe navigation',async({page})=>{
-   await prepare(page);
+   await prepare(page, { classic: true });
    // Calendario se abre desde Hoy (nov 2026), no con el gesto.
    expect(await page.evaluate(()=>SWIPE_VIEW_ORDER)).toEqual(['session','cronometro','obras']);
    await page.evaluate(()=>showView('session'));

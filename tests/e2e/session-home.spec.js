@@ -50,6 +50,8 @@ test('shows a compact daily forecast, live classrooms and separate history', asy
 
   await page.addInitScript(({ fixture, row }) => {
     localStorage.setItem('alberto_piano_v2', JSON.stringify(fixture));
+    // La portada clásica del ordenador (con «Nuevo», Hoy usa las piezas v2: ipad-v2/windows-desktop-redesign).
+    localStorage.setItem('alberto_mobile_design', 'classic');
     localStorage.setItem('alberto_sync_v1', JSON.stringify({ localRevision: 0, dirtyRevision: 0, lastSyncedRevision: 0 }));
     const session = { user: { id: row.user_id } };
     const genericBuilder = () => {

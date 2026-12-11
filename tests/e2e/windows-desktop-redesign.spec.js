@@ -7,16 +7,17 @@ const fixture = {
   tiempoDisponibleEventos: [], dailyJournalEntries: [],
 };
 
-async function prepare(page) {
+async function prepare(page, design = 'v2') {
   await page.route('https://cdn.jsdelivr.net/**', route => route.fulfill({
     status: 200,
     contentType: 'application/javascript',
     body: '/* Supabase bloqueado en la prueba de escritorio */',
   }));
   await page.addInitScript(data => {
-    localStorage.setItem('alberto_piano_v2', JSON.stringify(data));
+    localStorage.setItem('alberto_piano_v2', JSON.stringify(data.fixture));
+    localStorage.setItem('alberto_mobile_design', data.design);
     localStorage.setItem('alberto_sync_v1', JSON.stringify({ localRevision: 0, dirtyRevision: 0, lastSyncedRevision: 0 }));
-  }, fixture);
+  }, { fixture, design });
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => typeof window.showView === 'function');
   // Timer tests backdate startTs right after cronoStart, which defers until hydration.
@@ -28,9 +29,9 @@ async function prepare(page) {
   });
 }
 
-test('uses the approved compact Windows shell at desktop widths', async ({ page }) => {
+test('uses the approved compact Windows shell at desktop widths (Hoy clásico)', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await prepare(page);
+  await prepare(page, 'classic');
 
   const layout = await page.evaluate(() => {
     const rect = selector => {
@@ -70,6 +71,42 @@ test('uses the approved compact Windows shell at desktop widths', async ({ page 
   expect(compact.railWidth).toBeGreaterThanOrEqual(180);
   expect(compact.sideVisible).toBe(true);
   expect(compact.fits).toBe(true);
+});
+
+// Dic 2026: con «Nuevo», Hoy en el ordenador usa las piezas v2 a dos columnas,
+// con Alemán justo bajo las horas y «Estudiar más» cuando ya no toca nada.
+test('Hoy en el ordenador: piezas v2 a dos columnas y Alemán a la vista', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await prepare(page);
+  await expect(page.locator('html')).toHaveClass(/mv2-desk/);
+  await expect(page.locator('html')).not.toHaveClass(/mv2-on/);
+  const hoy = page.locator('#mv2Hoy');
+  await expect(hoy).toBeVisible();
+  for (const sel of ['#sessionResumenCard', '.desktop-today-side', '.desktop-plan-heading']) await expect(page.locator(sel)).toBeHidden();
+  const layout = await page.evaluate(() => {
+    const r = s => document.querySelector(s).getBoundingClientRect();
+    return { main: r('#mv2Hoy .mv2-col-main'), side: r('#mv2Hoy .mv2-col-side'), summary: r('#mv2Hoy .mv2-summary'), german: r('#mv2Hoy .dk-hoy'),
+      aulas: r('#mv2Hoy .mv2-aulas'), fits: document.documentElement.scrollWidth <= innerWidth + 1 };
+  });
+  expect(layout.side.left).toBeGreaterThan(layout.main.right);
+  expect(layout.german.top).toBeGreaterThan(layout.summary.bottom - 1);
+  expect(layout.german.top).toBeLessThan(layout.aulas.top);
+  expect(layout.german.bottom).toBeLessThan(900);
+  expect(layout.fits).toBe(true);
+  await expect(page.locator('#mv2Hoy .mv2-tile').first()).toHaveCSS('border-top-style', 'solid');
+  // Sin tarjetas: la ficha invita a importarlas.
+  await expect(page.locator('#mv2Hoy .dk-hoy')).toContainText('Importa tus tarjetas');
+
+  await page.setViewportSize({ width: 1024, height: 800 });
+  const compact = await page.evaluate(() => ({
+    one: document.querySelector('#mv2Hoy .mv2-col-side').getBoundingClientRect().top > document.querySelector('#mv2Hoy .mv2-col-main').getBoundingClientRect().bottom - 1,
+    fits: document.documentElement.scrollWidth <= innerWidth + 1,
+  }));
+  expect(compact).toEqual({ one: true, fits: true });
+
+  // Cronómetro y demás pantallas siguen con la capa de escritorio.
+  await page.evaluate(() => showView('cronometro'));
+  await expect(page.locator('#mv2Hoy')).toBeHidden();
 });
 
 test('keeps the Windows stopwatch spacious and exposes pause and finish separately', async ({ page }) => {

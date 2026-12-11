@@ -253,6 +253,36 @@ test('sentence cards get a box to type the German; the check flags a noun withou
   expect(errors).toEqual([]);
 });
 
+test('«Estudiar un poco más» stays available in Alemán and Hoy after saying no at the end', async ({ page }) => {
+  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  await page.setViewportSize({ width: 1366, height: 860 });
+  await prepare(page);
+  await pasteCards(page, 'der Hund - el perro\ndie Katze - el gato\ndas Haus - la casa');
+  // Límite de 1 nueva al día: se aprende una y al terminar se dice «Terminar» (no a «Aprender más»).
+  await page.locator('#view-deutsch [data-dk="settings"]').click();
+  await page.locator('#dkSettingsForm [name="newPerDay"]').fill('1');
+  await page.locator('#dkSettingsForm [type="submit"]').click();
+  await expect(page.locator('#view-deutsch .dk-hero h2')).toHaveText('1 tarjeta');
+  await page.locator('.dk-start').click();
+  await page.locator('.dk-show').click();
+  await page.keyboard.press('4');
+  await expect(page.locator('.dk-done')).toBeVisible();
+  await expect(page.locator('[data-dk="more-new"]')).toHaveText('Aprender 2 nuevas más');
+  await page.locator('.dk-done-actions .dk-primary').click();
+  await expect(page.locator('#dkReview')).toBeHidden();
+  // Cambio de idea: Alemán lo sigue ofreciendo…
+  const more = page.locator('#view-deutsch [data-dk="study-more"]');
+  await expect(more).toHaveText('Estudiar un poco más · 2 nuevas');
+  // …y también Hoy.
+  await page.evaluate(() => showView('session'));
+  await expect(page.locator('#mv2Hoy .dk-hoy .dk-hoy-go')).toHaveText('Estudiar más');
+  await page.locator('#mv2Hoy .dk-hoy-main').click();
+  await expect(page.locator('#dkReview')).toBeVisible();
+  await expect(page.locator('.dk-q')).toBeVisible();
+  expect(await page.evaluate(() => GermanStudy._debug.store().settings.extraNew.n)).toBe(10);
+  expect(errors).toEqual([]);
+});
+
 test('imports an Anki .apkg in the browser, keeps its progress and drops HTML', async ({ page }) => {
   await prepare(page);
   await importFile(page, 'deutsch.apkg', await apkg());

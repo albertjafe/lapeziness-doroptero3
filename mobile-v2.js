@@ -34,12 +34,18 @@
   const isIPad = () => !!(doc && doc.documentElement.classList.contains('platform-ipad'));
   // Activo = preferencia «Nuevo» y (teléfono o iPad). Escritorio nunca.
   function active() { return design() === 'v2' && (phoneWidth() || isIPad()); }
+  // Escritorio (dic 2026): solo la pestaña Hoy usa las piezas v2 (html.mv2-desk);
+  // el resto de pantallas del ordenador no cambia. `mv2-hoy` = Hoy v2 en cualquier aparato.
+  function desk() { return design() === 'v2' && !active(); }
+  const hoyOn = () => active() || desk();
   function applyDesign() {
     if (!doc) return;
     const html = doc.documentElement;
     html.classList.toggle('mobile-v2', design() === 'v2');
     html.classList.toggle('mv2-on', active());
     html.classList.toggle('mv2-tablet', active() && !phoneWidth());
+    html.classList.toggle('mv2-desk', desk());
+    html.classList.toggle('mv2-hoy', hoyOn());
     doc.querySelectorAll('[data-mobile-design]').forEach(b => {
       const on = b.dataset.mobileDesign === design();
       b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -237,8 +243,8 @@
       host.id = 'mv2Hoy'; host.className = 'mv2-hoy'; host.setAttribute('aria-label', 'Hoy');
       view.insertBefore(host, view.firstChild);
     }
-    // Solo en el móvil y el iPad: en el escritorio no se calcula nada.
-    if (!active()) { host.innerHTML = ''; host.__mv2Html = ''; return; }
+    // Con «Clásico» no se calcula nada.
+    if (!hoyOn()) { host.innerHTML = ''; host.__mv2Html = ''; return; }
     const data = database();
     const done = typeof root._doneMinHoy === 'function' ? root._doneMinHoy() : (typeof root.getMinutosConcentradoHoy === 'function' ? root.getMinutosConcentradoHoy() : 0);
     let t = null; try { t = typeof root._probTextHoy === 'function' ? root._probTextHoy() : null; } catch (e) {}
@@ -371,8 +377,8 @@
     const row = doc.createElement('div');
     row.id = 'mv2DesignRow'; row.className = 'mv2-design-row st-row st-row--stack';
     row.innerHTML = '<span class="st-ico" style="--c:#5b82a6"><svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg></span>' +
-      '<span class="st-label"><b>Diseño en móvil y iPad</b><small>El clásico conserva la disposición anterior.</small></span>' +
-      '<div class="st-ctl st-seg ajustes-seg" role="group" aria-label="Diseño en móvil y iPad"><button type="button" data-mobile-design="v2" onclick="MobileV2.setDesign(\'v2\')">Nuevo</button><button type="button" data-mobile-design="classic" onclick="MobileV2.setDesign(\'classic\')">Clásico</button></div>';
+      '<span class="st-label"><b>Diseño nuevo</b><small>Móvil, iPad y la pestaña Hoy del ordenador. El clásico conserva la disposición anterior.</small></span>' +
+      '<div class="st-ctl st-seg ajustes-seg" role="group" aria-label="Diseño nuevo o clásico"><button type="button" data-mobile-design="v2" onclick="MobileV2.setDesign(\'v2\')">Nuevo</button><button type="button" data-mobile-design="classic" onclick="MobileV2.setDesign(\'classic\')">Clásico</button></div>';
     list.appendChild(row);
     applyDesign();
   }
@@ -679,5 +685,5 @@
   }
   if (doc) install();
 
-  return { active, icon, renderCal, openDay, editDay, calMove, calLayer, calClassic, segmentsOf, level, closeTools, design, setDesign, planToday, parsePlan, parseMinutes, matchUnit, savePlan, clearPlan, renderHoy, studyNow, openAdd, addStudy, addNote, toggleRooms, openPaste, pasteFromClipboard, confirmPaste, closeSheet, sentence };
+  return { active, desk, icon, renderCal, openDay, editDay, calMove, calLayer, calClassic, segmentsOf, level, closeTools, design, setDesign, planToday, parsePlan, parseMinutes, matchUnit, savePlan, clearPlan, renderHoy, studyNow, openAdd, addStudy, addNote, toggleRooms, openPaste, pasteFromClipboard, confirmPaste, closeSheet, sentence };
 });

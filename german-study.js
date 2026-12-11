@@ -443,6 +443,19 @@
     toast('Guardada como respuesta válida de esta tarjeta');
   }
 
+  // «Estudiar un poco más»: sube por hoy el límite de nuevas (settings.extraNew).
+  // Se ofrece al terminar el repaso y, siempre que queden nuevas, en Alemán y en Hoy.
+  const MORE_NEW = 10;
+  function addExtraNew(n) {
+    const s = store(), day = K.dayKey(Date.now());
+    const prev = s.settings.extraNew && s.settings.extraNew.day === day ? Number(s.settings.extraNew.n) || 0 : 0;
+    s.settings.extraNew = { day, n: prev + n };
+    s.settings.updatedAt = new Date().toISOString();
+    invalidate(); touch(); flush();
+  }
+  function newLeft(m) { return m.active.filter(c => (m.states.get(c.id) || {}).phase === 'new').length; }
+  function studyMore() { addExtraNew(MORE_NEW); return openReview(null); }
+
   function paintDone(m, stage, foot) {
     const today = K.todayCounts(m.history, Date.now(), m.cfg);
     const pct = rv.done ? Math.round((rv.done - rv.again) / rv.done * 100) : 0;
@@ -457,7 +470,7 @@
       (waitMin ? '<p class="dk-wait">Te quedan tarjetas en aprendizaje: vuelve en ' + plural(waitMin, 'minuto', 'minutos') + '.</p>' : '') +
       '</section>';
     foot.innerHTML = '<div class="dk-done-actions">' +
-      (moreNew ? '<button type="button" data-dk="more-new">Aprender 10 nuevas más</button>' : '') +
+      (moreNew ? '<button type="button" data-dk="more-new">Aprender ' + Math.min(MORE_NEW, moreNew) + ' nuevas más</button>' : '') +
       '<button type="button" class="dk-primary" data-dk="close">Terminar</button></div>';
   }
 
@@ -528,13 +541,7 @@
     if (act === 'speak-ex') { e.stopPropagation(); return speak(K.cardExtras(rv.card).example); }
     if (act === 'more-examples') { e.stopPropagation(); if (rv.card) openExamplesSheet(rv.card); return; }
     if (act === 'edit-current') { if (rv.card) openCardSheet(rv.card.id); return; }
-    if (act === 'more-new') {
-      const s = store(), day = K.dayKey(Date.now());
-      const prev = s.settings.extraNew && s.settings.extraNew.day === day ? Number(s.settings.extraNew.n) || 0 : 0;
-      s.settings.extraNew = { day, n: prev + 10 };
-      s.settings.updatedAt = new Date().toISOString();
-      invalidate(); touch(); showNext();
-    }
+    if (act === 'more-new') { addExtraNew(MORE_NEW); showNext(); }
   }
 
   function onKey(e) {
@@ -1157,6 +1164,7 @@
     const m = getModel();
     const all = countsFor(m, null);
     const due = dueTotal(all.counts);
+    const more = due ? 0 : newLeft(m);
     const secs = todaySeconds(), mins = Math.floor(secs / 60);
     let streak = 0;
     try { streak = R.streakStats(study().sessions, R.dayKey()).current; } catch (e) {}
@@ -1169,7 +1177,9 @@
           '<p class="dk-counts dk-counts-big">' + (m.all.length ? countsHtml(all.counts, null, m) : '') + '</p>' +
           (m.all.length ? '' : '<p class="dk-muted">Importa tus mazos de Anki o crea tarjetas. El repaso espaciado decide qué toca cada día.</p>') + '</div>' +
         (m.all.length
-          ? '<button type="button" class="dk-primary dk-start" data-dk="review"' + (due ? '' : ' disabled') + '>' + (due ? 'Repasar' : 'Al día ✓') + '</button>'
+          ? (due ? '<button type="button" class="dk-primary dk-start" data-dk="review">Repasar</button>'
+            : more ? '<button type="button" class="dk-primary dk-start" data-dk="study-more">Estudiar un poco más · ' + plural(Math.min(MORE_NEW, more), 'nueva', 'nuevas') + '</button>'
+            : '<button type="button" class="dk-primary dk-start" data-dk="review" disabled>Al día ✓</button>')
           : '<button type="button" class="dk-primary dk-start" data-dk="import">Importar tarjetas</button>') +
         '<div class="dk-today"><div class="dk-meter" role="img" aria-label="' + mins + ' de 15 minutos hoy"><i style="width:' + Math.min(100, Math.round(secs / MIN_S * 100)) + '%"></i></div>' +
           '<span>Hoy ' + mins + ' min de ' + (MIN_S / 60) + (secs >= MIN_S ? ' ✓' : '') + ' · ' + plural(all.today.total, 'respuesta', 'respuestas') + (streak ? ' · racha de ' + plural(streak, 'día', 'días') : '') + '</span></div>' +
@@ -1201,6 +1211,7 @@
     const act = b.dataset.dk, id = b.dataset.id;
     if (act === 'home') return root.showView('session');
     if (act === 'review') return openReview(id || null);
+    if (act === 'study-more') return studyMore();
     if (act === 'import') return openImport();
     if (act === 'add') return openCardSheet(null);
     if (act === 'browse') return openBrowse('');
@@ -1219,23 +1230,35 @@
   // ---------- Acceso desde Hoy ----------
   function summary() {
     const m = getModel();
-    if (!m.all.length) return { cards: 0, due: 0, counts: { new: 0, learn: 0, review: 0 } };
-    const c = countsFor(m, null).counts;
-    return { cards: m.all.length, due: dueTotal(c), counts: c };
+    if (!m.all.length) return { cards: 0, due: 0, more: 0, counts: { new: 0, learn: 0, review: 0 } };
+    const c = countsFor(m, null).counts, due = dueTotal(c);
+    return { cards: m.all.length, due, more: due ? 0 : Math.min(MORE_NEW, newLeft(m)), counts: c };
   }
+  // Ficha de Alemán en Hoy: la acción principal a un toque (Repasar, o «Estudiar un poco más»
+  // cuando ya no toca nada y quedan nuevas) y, debajo, los otros caminos (en iPad y escritorio).
   function hoyCardHtml() {
     let sm;
     try { sm = summary(); } catch (e) { return ''; }
     const mins = Math.floor(todaySeconds() / 60);
+    const free = (current() || {}).mode === 'free';
     const title = !sm.cards ? 'Importa tus tarjetas' : sm.due ? plural(sm.due, 'tarjeta', 'tarjetas') : 'Al día ✓';
     const detail = !sm.cards ? 'Mazos de Anki, CSV o tus clases' :
-      [sm.due ? 'para hoy' : '', sm.counts.new ? plural(sm.counts.new, 'nueva', 'nuevas') : '', sm.counts.review ? plural(sm.counts.review, 'repaso', 'repasos') : '', mins ? 'hoy ' + mins + ' min' : ''].filter(Boolean).join(' · ') || 'Hoy no queda nada';
-    return '<section class="mv2-card dk-hoy' + (sm.due ? ' has-due' : '') + '">' +
-      '<button type="button" class="dk-hoy-main" onclick="GermanStudy.' + (sm.due ? 'review()' : 'open()') + '" aria-label="Alemán: ' + esc(title) + '">' +
+      [sm.due ? 'para hoy' : '', sm.counts.new ? plural(sm.counts.new, 'nueva', 'nuevas') : '', sm.counts.review ? plural(sm.counts.review, 'repaso', 'repasos') : '',
+        !sm.due && sm.more ? 'quedan nuevas si te apetece' : '', mins ? 'hoy ' + mins + ' min' : ''].filter(Boolean).join(' · ') || 'Hoy no queda nada';
+    const act = sm.due ? 'review()' : sm.more ? 'studyMore()' : 'open()';
+    const go = sm.due ? 'Repasar' : sm.more ? 'Estudiar más' : 'Abrir';
+    return '<section class="mv2-card dk-hoy' + (sm.due ? ' has-due' : sm.more ? ' has-more' : '') + '">' +
+      '<button type="button" class="dk-hoy-main" onclick="GermanStudy.' + act + '" aria-label="Alemán: ' + esc(title) + ' · ' + go + '">' +
         '<span class="dk-hoy-ico" aria-hidden="true">Ä</span>' +
         '<span class="dk-hoy-copy"><small>Alemán</small><b>' + esc(title) + '</b><span>' + esc(detail) + '</span></span>' +
-        '<span class="dk-hoy-go">' + (sm.due ? 'Repasar' : 'Abrir') + '</span>' +
-      '</button></section>';
+        '<span class="dk-hoy-go">' + go + '</span>' +
+      '</button>' +
+      (sm.cards ? '<div class="dk-hoy-more">' +
+                '<button type="button" onclick="GermanStudy.listen()">Escuchar y traducir</button>' +
+        '<button type="button" onclick="GermanStudy.free()">' + (free ? 'Estudio libre en marcha' : 'Estudio libre') + '</button>' +
+        '<button type="button" onclick="GermanStudy.open()">Mazos ›</button>' +
+      '</div>' : '') +
+      '</section>';
   }
   function refreshEntryPoints() {
     let sm;
@@ -1294,6 +1317,8 @@
     open: () => root.showView('deutsch'),
     review: deckKey => openReview(deckKey || null),
     listen: () => { root.showView('deutsch'); return openListen(); },
+    studyMore: () => studyMore(),
+    free: () => { root.showView('deutsch'); return ensureSession('free').then(ok => { if (!ok) message('Hay una sesión de alemán abierta en otra pestaña.'); paint(); }); },
     openImport: () => { root.showView('deutsch'); openImport(); },
     openGoalManager,
     refreshMoney: () => { if (!reviewOpen() && !sheetOpen()) paint(); },
