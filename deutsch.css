@@ -262,6 +262,8 @@ html.dk-sheet-open, html.dk-sheet-open body { overflow: hidden; }
 .dk-sheet.dk-sheet-examples { max-height: min(72vh, 720px); border-radius: 24px 24px 0 0; }
 
 /* «Ya la sé»: en el repaso (solo nuevas) y tachado en la lista del mazo. */
+.dk-review .dk-flash .dk-del { position: absolute; top: 6px; right: 6px; z-index: 1; width: 32px; height: 32px; min-height: 0; min-width: 0; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text3); font: inherit; font-size: 20px; line-height: 1; opacity: .45; cursor: pointer; }
+.dk-review .dk-flash .dk-del:hover, .dk-review .dk-flash .dk-del:focus-visible { opacity: 1; color: var(--text); background: var(--bg3); }
 .dk-know { justify-self: center; font: inherit; font-size: 13px; color: var(--text3); background: none; border: 0; padding: 6px 12px; min-height: 36px; border-radius: 999px; cursor: pointer; }
 .dk-know:hover { color: var(--text); background: var(--bg3); }
 .dk-hit-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-bottom: 1px solid var(--border2); }

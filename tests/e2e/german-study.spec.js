@@ -200,6 +200,31 @@ test('«Ya la sé»: a new card leaves the queue from the review, and a deck lis
   expect(errors).toEqual([]);
 });
 
+test('a discreet × deletes a card from the review, before or after flipping, with undo', async ({ page }) => {
+  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  await prepare(page);
+  await pasteCards(page, 'der Hund - el perro\ndie Katze - el gato\ndas Pferd - el caballo', 'Goethe');
+  await page.locator('.dk-start').click();
+  await expect(page.locator('.dk-q')).toContainText('der Hund');
+  // Sin dar la vuelta: tocar la × no da la vuelta, elimina y pasa a la siguiente.
+  await page.locator('.dk-flash .dk-del').click();
+  await expect(page.locator('.dk-q')).toContainText('die Katze');
+  expect(await page.evaluate(() => db.deutschCards.cards.find(c => c.front === 'der Hund').deletedAt)).toBeGreaterThan(0);
+  // Deshacer la devuelve y la vuelve a enseñar.
+  await page.locator('#dkToast .dk-toast-undo').click();
+  await expect(page.locator('.dk-q')).toContainText('der Hund');
+  expect(await page.evaluate(() => db.deutschCards.cards.find(c => c.front === 'der Hund').deletedAt)).toBe(0);
+  // Después de dar la vuelta también está.
+  await page.keyboard.press('Space');
+  await expect(page.locator('#dkAnswer')).toContainText('el perro');
+  await page.locator('.dk-flash .dk-del').click();
+  await expect(page.locator('.dk-q')).toContainText('die Katze');
+  expect(await page.evaluate(() => db.deutschCards.cards.filter(c => !c.deletedAt).map(c => c.front))).toEqual(['die Katze', 'das Pferd']);
+  // El registro se queda (con su fecha de borrado): nunca se quita.
+  expect(await page.evaluate(() => db.deutschCards.cards.length)).toBe(3);
+  expect(errors).toEqual([]);
+});
+
 test('imports an Anki .apkg in the browser, keeps its progress and drops HTML', async ({ page }) => {
   await prepare(page);
   await importFile(page, 'deutsch.apkg', await apkg());

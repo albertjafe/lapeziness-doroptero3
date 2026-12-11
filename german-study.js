@@ -383,6 +383,7 @@
     const knowIt = rv.revealed && (!st0 || st0.phase === 'new') ? '<button type="button" class="dk-know" data-dk="known-current">Ya la sé · no volver a enseñarla</button>' : '';
     stage.innerHTML =
       '<article class="dk-flash' + (rv.revealed ? ' is-revealed' : '') + (card.kind === 'cloze' ? ' is-cloze' : '') + '"' + (rv.revealed ? '' : ' data-dk="reveal" role="button" tabindex="0" aria-label="Mostrar la respuesta"') + '>' +
+        '<button type="button" class="dk-del" data-dk="delete-current" aria-label="Eliminar esta tarjeta" title="Eliminar esta tarjeta">×</button>' +
         (deck && rv.deckIds && rv.deckIds.size === 1 ? '' : '<span class="dk-flash-deck">' + esc(deck ? deck.name.split('::').pop() : '') + '</span>') +
         '<div class="dk-q ' + sizeClass(t.qText) + '">' + t.q +
           ' <button type="button" class="dk-speak" data-dk="speak-q" aria-label="Escuchar">' + speakerIcon + '</button></div>' +
@@ -469,7 +470,8 @@
     lastInteraction = Date.now();
     const act = b.dataset.dk;
     if (act === 'close') return closeReview();
-    if (act === 'reveal') { if (e.target.closest('.dk-speak, .dk-hint, .dk-more-ex, .dk-know')) return; return reveal(); }
+    if (act === 'reveal') { if (e.target.closest('.dk-speak, .dk-hint, .dk-more-ex, .dk-know, .dk-del')) return; return reveal(); }
+    if (act === 'delete-current') { e.stopPropagation(); if (rv.card) { deleteCard(rv.card.id); showNext(); } return; }
     if (act === 'known-current') { e.stopPropagation(); if (rv.card) { setKnown(rv.card.id, true); showNext(); } return; }
     if (act === 'grade') return grade(Number(b.dataset.g));
     if (act === 'undo') return undo();
@@ -835,13 +837,31 @@
     invalidate(); touch();
     if (on) toastUndo('Tachada: no volverá a salir', () => setKnown(id, false));
   }
+  // Eliminar desde el repaso: deletedAt = fecha; «Deshacer» lo pone a 0 (nunca se quita el registro)
+  // y vuelve a enseñar esa misma tarjeta.
+  function deleteCard(id) {
+    const card = store().cards.find(c => c.id === id);
+    if (!card) return;
+    card.deletedAt = Date.now(); card.updatedAt = Date.now();
+    invalidate(); touch(); flush();
+    toastUndo('Tarjeta eliminada', () => {
+      card.deletedAt = 0; card.updatedAt = Date.now();
+      invalidate(); touch(); flush();
+      if (reviewOpen() && !sheetOpen() && rv) {
+        rv.card = getModel().all.find(c => c.id === id) || null;
+        rv.revealed = false; rv.shownAt = Date.now();
+        paintReview();
+        return 'keep';
+      }
+    });
+  }
   function toastUndo(text, undo) {
     toast(text);
     const el = $('dkToast');
     if (!el) return;
     const b = doc.createElement('button');
     b.type = 'button'; b.className = 'dk-toast-undo'; b.textContent = 'Deshacer';
-    b.addEventListener('click', () => { undo(); el.classList.remove('is-on'); if (reviewOpen() && !sheetOpen()) showNext(); paintBrowse(browseQuery); }, { once: true });
+    b.addEventListener('click', () => { const kept = undo() === 'keep'; el.classList.remove('is-on'); if (!kept && reviewOpen() && !sheetOpen()) showNext(); paintBrowse(browseQuery); }, { once: true });
     el.appendChild(document.createTextNode(' ')); el.appendChild(b);
     clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('is-on'), 6000);
   }
