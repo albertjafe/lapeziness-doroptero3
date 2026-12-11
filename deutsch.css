@@ -302,3 +302,22 @@ html.dk-sheet-open, html.dk-sheet-open body { overflow: hidden; }
 .dk-listen-card b { font-family: var(--dk-serif); font-size: 17px; color: var(--text); }
 .dk-listen-scope { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--text3); }
 .dk-listen-scope input { width: 18px; height: 18px; }
+
+/* Frases para escribir (v556): caja, comprobación y notas. */
+.dk-type-wrap { display: grid; gap: 6px; width: 100%; max-width: 620px; justify-self: center; }
+.dk-type { width: 100%; box-sizing: border-box; font-family: var(--dk-serif); font-size: 22px; line-height: 1.4; padding: 12px 14px; border: 1.5px solid var(--border); border-radius: 12px; background: var(--bg); color: var(--text); resize: vertical; }
+.dk-type:focus { outline: none; border-color: var(--accent); }
+.dk-type-help { font-size: 12px; color: var(--text3); text-align: right; }
+.dk-verify { display: grid; gap: 8px; width: 100%; max-width: 620px; justify-self: center; text-align: left; padding: 12px 14px; border-radius: 12px; background: var(--bg3); animation: dk-fade .16s ease-out; }
+.dk-verify-verdict { font-size: 13px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text2); }
+.dk-verify.is-ok .dk-verify-verdict { color: var(--green, #2f9e62); }
+.dk-verify.is-close .dk-verify-verdict { color: #c27a12; }
+.dk-verify-words { margin: 0; font-family: var(--dk-serif); font-size: 21px; line-height: 1.5; overflow-wrap: anywhere; }
+.dk-w.is-ok { color: var(--text); }
+.dk-w.is-case, .dk-w.is-umlaut, .dk-w.is-typo { color: #c27a12; text-decoration: underline wavy; text-underline-offset: 4px; }
+.dk-w.is-order { color: #3d6fb6; text-decoration: underline dashed; text-underline-offset: 4px; }
+.dk-w.is-extra { color: #c4453a; text-decoration: line-through; }
+.dk-w.no-comma::after { content: ','; color: #c27a12; font-weight: 700; }
+.dk-verify-notes { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.45; color: var(--text2); }
+.dk-review .dk-verify .dk-accept { justify-self: start; font: inherit; font-size: 13px; color: var(--text3); background: none; border: 0; padding: 4px 0; min-height: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.dk-review .dk-verify .dk-accept:hover { color: var(--text); }

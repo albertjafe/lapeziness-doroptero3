@@ -501,6 +501,105 @@
     return { level, score, exact, answer: ans.map(t => ({ w: t.w, ok: t.ok })), reference: ref.map(t => ({ w: t.w, ok: t.ok })) };
   }
 
+  // Frases para escribir (alemán): se comprueban palabra a palabra con
+  // mayúsculas (los sustantivos), orden, erratas y Umlaut, aceptando algunas
+  // equivalencias y las respuestas que guardes en la tarjeta (`accept`, una
+  // por línea). Orienta; no pone nota.
+  function isTypeCard(card) {
+    if (!card || card.kind === 'cloze') return false;
+    if (card.typeIn === 1 || card.typeIn === true) return true;
+    if (card.typeIn === 0 || card.typeIn === false) return false;
+    const back = String(card.back || '').trim();
+    return /[.!?…]$/.test(back) && back.split(/\s+/).filter(Boolean).length >= 3 && !/\n/.test(back);
+  }
+  const DE_SAME = [['deshalb', 'deswegen', 'darum', 'daher'], ['schauen', 'gucken'], ['schaue', 'gucke'], ['schaust', 'guckst'], ['schaut', 'guckt'],
+    ['bekommen', 'kriegen'], ['bekomme', 'kriege'], ['bekommt', 'kriegt'], ['samstag', 'sonnabend'], ['jänner', 'januar'], ['ok', 'okay', 'o.k.']];
+  const DE_SAME_MAP = new Map();
+  for (const g of DE_SAME) for (const w of g) DE_SAME_MAP.set(w, g[0]);
+  const DE_CONTRACT = [[/\bin dem\b/gi, 'im'], [/\bin das\b/gi, 'ins'], [/\ban dem\b/gi, 'am'], [/\ban das\b/gi, 'ans'], [/\bzu dem\b/gi, 'zum'], [/\bzu der\b/gi, 'zur'],
+    [/\bbei dem\b/gi, 'beim'], [/\bvon dem\b/gi, 'vom'], [/\bzu hause\b/gi, 'zuhause'], [/\bnach hause\b/gi, 'nachhause']];
+  function deFold(w) { return w.replace(/ae/g, 'ä').replace(/oe/g, 'ö').replace(/ue/g, 'ü').replace(/ss/g, 'ß'); }
+  function deStrip(w) { return w.normalize('NFC').replace(/[^\p{L}\p{N}'-]+/gu, ''); }
+  function deTokens(text) {
+    let t = String(text || '').normalize('NFC');
+    for (const [re, to] of DE_CONTRACT) t = t.replace(re, m => (m[0] === m[0].toUpperCase() ? to[0].toUpperCase() + to.slice(1) : to));
+    return t.split(/\s+/).map(w => ({ w, c: deStrip(w) })).filter(x => x.c).map(x => {
+      const low = x.c.toLowerCase();
+      const fold = deFold(low).replace(/ß/g, 'ss');
+      return { w: x.w, c: x.c, low, key: DE_SAME_MAP.get(low) || low, fold, base: fold.replace(/ä/g, 'a').replace(/ö/g, 'o').replace(/ü/g, 'u') };
+    });
+  }
+  // Cómo se parecen dos palabras: exact, same (equivalencia), case, umlaut, typo o null.
+  function deMatch(a, r) {
+    if (a.c === r.c) return 'exact';
+    if (a.key === r.key && a.low !== r.low) return 'same';
+    if (a.low === r.low) return 'case';
+    if (a.fold === r.fold || a.base === r.base) return 'umlaut';
+    const short = Math.min(a.base.length, r.base.length);
+    if (short >= 5 && editDistance(a.base, r.base, 1) <= 1) return 'typo';
+    return null;
+  }
+  function checkGermanOne(ans, ref) {
+    // Alineación (LCS) con las palabras que se parecen: lo que queda fuera de
+    // la alineación pero está en la otra frase va en otro orden.
+    const n = ans.length, m = ref.length;
+    const kind = ans.map(a => ref.map(r => deMatch(a, r)));
+    const L = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--)
+      L[i][j] = kind[i][j] ? 1 + L[i + 1][j + 1] : Math.max(L[i + 1][j], L[i][j + 1]);
+    const A = ans.map(a => ({ w: a.w, st: 'extra' })), R = ref.map(r => ({ w: r.w, c: r.c, st: 'missing' }));
+    let i = 0, j = 0;
+    while (i < n && j < m) {
+      if (kind[i][j] && L[i][j] === 1 + L[i + 1][j + 1]) {
+        const k = kind[i][j]; A[i].st = k === 'exact' || k === 'same' ? 'ok' : k; A[i].ref = ref[j].c; A[i].at = j; R[j].st = 'ok';
+        // La coma antes de una subordinada (o tras ella) también es gramática.
+        if (/,$/.test(ref[j].w) && !/,$/.test(ans[i].w) && j < m - 1) A[i].comma = true;
+        i++; j++;
+      }
+      else if (L[i + 1][j] >= L[i][j + 1]) i++; else j++;
+    }
+    // Palabras fuera de sitio: están en las dos frases, pero no alineadas.
+    for (let a = 0; a < n; a++) {
+      if (A[a].st !== 'extra') continue;
+      const b = R.findIndex((r, k) => r.st === 'missing' && kind[a][k] && kind[a][k] !== 'typo');
+      if (b >= 0) { A[a].st = 'order'; A[a].ref = ref[b].c; R[b].st = 'order'; }
+    }
+    const count = st => A.filter(x => x.st === st).length;
+    const missing = R.filter(x => x.st === 'missing').map(x => x.c);
+    const issues = { case: count('case'), umlaut: count('umlaut'), typo: count('typo'), order: count('order'), extra: count('extra'), missing: missing.length, comma: A.filter(x => x.comma).length };
+    const cost = issues.case * 1 + issues.umlaut * 0.5 + issues.typo * 1 + issues.order * 2 + issues.extra * 2 + issues.missing * 2 + issues.comma * 0.5;
+    return { answer: A, reference: R, missing, issues, cost };
+  }
+  function checkGerman(answer, reference, accept) {
+    const ans = deTokens(answer);
+    if (!ans.length) return { level: 'empty', answer: [], reference: deTokens(reference).map(t => ({ w: t.w, st: 'missing' })), notes: [], issues: {} };
+    const refs = [reference].concat(String(accept || '').split('\n').map(x => x.trim()).filter(Boolean));
+    let best = null;
+    refs.forEach((r, k) => { const res = checkGermanOne(ans, deTokens(r)); res.alt = k > 0 ? r : ''; if (!best || res.cost < best.cost) best = res; });
+    const is = best.issues;
+    const big = is.order + is.extra + is.missing;
+    best.level = !best.cost ? 'ok' : !big && !is.typo && is.case + is.umlaut + is.comma <= 2 ? 'close' : big <= 1 && best.cost <= 3 ? 'close' : 'off';
+    const pick = st => best.answer.filter(x => x.st === st);
+    const notes = [];
+    const upper = w => !!w && w[0] !== w[0].toLowerCase();
+    const caseWords = pick('case');
+    const starts = caseWords.filter(x => upper(x.ref) && x.at === 0);
+    const nouns = caseWords.filter(x => upper(x.ref) && x.at !== 0);
+    const lowers = caseWords.filter(x => !upper(x.ref));
+    if (nouns.length) notes.push('Sustantivo con mayúscula: ' + nouns.map(x => x.ref).join(', '));
+    if (starts.length) notes.push('Mayúscula al empezar: ' + starts.map(x => x.ref).join(', '));
+    if (lowers.length) notes.push('Va en minúscula: ' + lowers.map(x => x.ref).join(', '));
+    const commas = best.answer.filter(x => x.comma);
+    if (commas.length) notes.push('Falta la coma tras: ' + commas.map(x => x.ref).join(', '));
+    if (pick('umlaut').length) notes.push('Umlaut / ß: ' + pick('umlaut').map(x => x.ref).join(', '));
+    if (pick('typo').length) notes.push('Errata: ' + pick('typo').map(x => x.ref).join(', '));
+    if (pick('order').length) notes.push('En otro sitio: ' + pick('order').map(x => x.ref).join(', ') + ' (mira dónde va el verbo)');
+    if (best.missing.length) notes.push('Falta: ' + best.missing.join(' '));
+    if (pick('extra').length) notes.push('Sobra o es distinto: ' + pick('extra').map(x => x.w).join(' '));
+    best.notes = notes;
+    return best;
+  }
+
   // Añade lo leído a db.deutschCards sin duplicar (ids estables).
   function insert(store, parsed, now = Date.now(), { reverse = false } = {}) {
     store.decks = store.decks || []; store.cards = store.cards || [];
@@ -551,6 +650,6 @@
     fresh, answer, preview, formatInterval, buildStates, todayCounts, next,
     htmlToText, decodeEntities, clozeNumbers, clozeParts, plainCloze, hash, deckIdFor, textCardId,
     splitRows, parseText, parsePack, insert, exportText, parseExamples, examplesText, cardExtras,
-    listenPool, checkTranslation,
+    listenPool, checkTranslation, isTypeCard, checkGerman,
   };
 });

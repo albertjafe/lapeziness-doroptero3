@@ -252,6 +252,46 @@ describe('Deutsch listen and translate', () => {
   });
 });
 
+describe('Deutsch typed sentences (checkGerman)', () => {
+  const ref = 'Ich weiß, dass du wenig Zeit hast.';
+  it('only sentences get the box, unless the card says otherwise', () => {
+    expect(C.isTypeCard({ front: 'Sé que tienes poco tiempo. (dass)', back: ref })).toBe(true);
+    expect(C.isTypeCard({ front: 'derretir', back: 'schmelzen' })).toBe(false);
+    expect(C.isTypeCard({ front: 'x', back: 'sich an etwas gewöhnen' })).toBe(false);
+    expect(C.isTypeCard({ front: 'x', back: ref, typeIn: 0 })).toBe(false);
+    expect(C.isTypeCard({ front: 'x', back: 'schmelzen', typeIn: 1 })).toBe(true);
+    expect(C.isTypeCard({ kind: 'cloze', front: '{{c1::x}}', back: ref })).toBe(false);
+  });
+  it('the exact sentence, contractions and equivalent words are right', () => {
+    expect(C.checkGerman(ref, ref).level).toBe('ok');
+    expect(C.checkGerman('Ich gehe in das Kino.', 'Ich gehe ins Kino.').level).toBe('ok');
+    expect(C.checkGerman('Morgen habe ich ein Konzert, deswegen übe ich heute.', 'Morgen habe ich ein Konzert, deshalb übe ich heute.').level).toBe('ok');
+  });
+  it('flags a noun without capital, a lower-case start, umlauts and the comma', () => {
+    const noun = C.checkGerman('Weißt du, wann das konzert anfängt?', 'Weißt du, wann das Konzert anfängt?');
+    expect(noun.level).toBe('close');
+    expect(noun.notes).toEqual(['Sustantivo con mayúscula: Konzert']);
+    expect(C.checkGerman('ich übe viel.', 'Ich übe viel.').notes).toEqual(['Mayúscula al empezar: Ich']);
+    expect(C.checkGerman('Ich ube viel.', 'Ich übe viel.').notes).toEqual(['Umlaut / ß: übe']);
+    expect(C.checkGerman('Ich bin muede.', 'Ich bin müde.').notes).toEqual(['Umlaut / ß: müde']);
+    expect(C.checkGerman('Ich weiß dass du wenig Zeit hast.', ref).notes).toEqual(['Falta la coma tras: weiß']);
+  });
+  it('a verb in the wrong place is word order, not a missing word', () => {
+    const r = C.checkGerman('Ich weiß, dass du hast wenig Zeit.', ref);
+    expect(r.notes).toEqual(['En otro sitio: hast (mira dónde va el verbo)']);
+    expect(r.answer.find(x => x.w === 'hast').st).toBe('order');
+  });
+  it('missing and different words, and answers accepted on the card', () => {
+    const r = C.checkGerman('Ich bin müde, weil ich spät ins Bett ging.', 'Ich bin müde, weil ich gestern spät ins Bett gegangen bin.');
+    expect(r.level).toBe('off');
+    expect(r.missing).toEqual(['gestern', 'gegangen', 'bin']);
+    const alt = C.checkGerman('Wenn ich Zeit hab, ruf ich dich an.', 'Wenn ich Zeit habe, rufe ich dich an.', 'Wenn ich Zeit hab, ruf ich dich an.');
+    expect(alt.level).toBe('ok');
+    expect(alt.alt).toBe('Wenn ich Zeit hab, ruf ich dich an.');
+    expect(C.checkGerman('  ', ref).level).toBe('empty');
+  });
+});
+
 describe('Deutsch Anki .apkg import', () => {
   it('reads a legacy collection: templates, reversed card, clozes, progress and suspension', async () => {
     const r = A.parseCollection(await legacyApkg(), await libs(), { now: T0 });

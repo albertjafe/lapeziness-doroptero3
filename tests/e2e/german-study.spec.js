@@ -225,6 +225,34 @@ test('a discreet × deletes a card from the review, before or after flipping, wi
   expect(errors).toEqual([]);
 });
 
+test('sentence cards get a box to type the German; the check flags a noun without capital and the order', async ({ page }) => {
+  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  await prepare(page);
+  await pasteCards(page, 'Sé que tienes poco tiempo. (dass) - Ich weiß, dass du wenig Zeit hast.\nderretir - schmelzen', 'Satzbau');
+  await page.locator('.dk-start').click();
+  await expect(page.locator('.dk-q')).toContainText('Sé que tienes poco tiempo');
+  // La caja tiene el foco: escribir (con espacios) no da la vuelta ni puntúa.
+  const box = page.locator('#dkType');
+  await expect(box).toBeFocused();
+  await page.keyboard.type('Ich weiß, dass du hast wenig zeit.');
+  await expect(page.locator('#dkAnswer')).toHaveCount(0);
+  await page.keyboard.press('Enter');
+  const check = page.locator('.dk-verify');
+  await expect(check).toContainText('Casi');
+  await expect(check).toContainText('Sustantivo con mayúscula: Zeit');
+  await expect(check).toContainText('En otro sitio: hast');
+  await expect(page.locator('#dkAnswer')).toContainText('Ich weiß, dass du wenig Zeit hast.');
+  // «Mi respuesta también vale» la guarda en la tarjeta.
+  await check.locator('[data-dk="accept-typed"]').click();
+  expect(await page.evaluate(() => db.deutschCards.cards.find(c => c.front.startsWith('Sé que')).accept)).toBe('Ich weiß, dass du hast wenig zeit.');
+  await expect(page.locator('.dk-verify')).toContainText('Bien');
+  // Puntuar sigue igual; la tarjeta de vocabulario no lleva caja.
+  await page.keyboard.press('3');
+  await expect(page.locator('.dk-q')).toContainText('derretir');
+  await expect(page.locator('#dkType')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test('imports an Anki .apkg in the browser, keeps its progress and drops HTML', async ({ page }) => {
   await prepare(page);
   await importFile(page, 'deutsch.apkg', await apkg());

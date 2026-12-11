@@ -345,7 +345,7 @@
     const m = getModel();
     const r = countsFor(m, rv.deckIds, { shownNew: rv.shownNew, shownReview: rv.shownReview, skip: rv.last });
     rv.counts = r.counts; rv.nextLearnAt = r.nextLearnAt;
-    rv.card = r.card; rv.revealed = false; rv.shownAt = Date.now();
+    rv.card = r.card; rv.revealed = false; rv.shownAt = Date.now(); rv.typed = '';
     paintReview();
     if (rv.card && store().settings.autoSpeak === 'front') speak(cardTexts(rv.card, false).qText);
   }
@@ -379,6 +379,12 @@
       ' <button type="button" class="dk-speak" data-dk="speak-ex" aria-label="Escuchar el ejemplo">' + speakerIcon + '</button></p>' : '';
     const extra = rv.revealed && !x.example && card.extra ? '<div class="dk-extra">' + multiline(card.extra) + '</div>' : '';
     const more = rv.revealed && x.sheet ? '<button type="button" class="dk-more-ex" data-dk="more-examples">' + (x.examples.length ? 'Más ejemplos' : 'Nota') + ' ›</button>' : '';
+    const typeCard = K.isTypeCard(card);
+    const typeBox = typeCard && !rv.revealed
+      ? '<div class="dk-type-wrap"><textarea id="dkType" class="dk-type" lang="de" rows="2" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="Escribe la frase en alemán…" aria-label="Tu respuesta en alemán">' + esc(rv.typed || '') + '</textarea>' +
+        '<small class="dk-type-help">Intro para comprobar · Mayús+Intro, otra línea</small></div>'
+      : '';
+    const checked = typeCard && rv.revealed && rv.typed ? checkHtml(K.checkGerman(rv.typed, card.back, card.accept)) : '';
     const st0 = m.states.get(card.id);
     const knowIt = rv.revealed && (!st0 || st0.phase === 'new') ? '<button type="button" class="dk-know" data-dk="known-current">Ya la sé · no volver a enseñarla</button>' : '';
     stage.innerHTML =
@@ -387,15 +393,54 @@
         (deck && rv.deckIds && rv.deckIds.size === 1 ? '' : '<span class="dk-flash-deck">' + esc(deck ? deck.name.split('::').pop() : '') + '</span>') +
         '<div class="dk-q ' + sizeClass(t.qText) + '">' + t.q +
           ' <button type="button" class="dk-speak" data-dk="speak-q" aria-label="Escuchar">' + speakerIcon + '</button></div>' +
-        hint + back + example + extra + more + knowIt +
+        hint + typeBox + checked + back + example + extra + more + knowIt +
       '</article>';
     if (!rv.revealed) {
-      foot.innerHTML = '<button type="button" class="dk-show" data-dk="reveal">Mostrar respuesta <kbd>Espacio</kbd></button>';
+      foot.innerHTML = typeCard
+        ? '<button type="button" class="dk-show" data-dk="reveal">Comprobar <kbd>Intro</kbd></button>'
+        : '<button type="button" class="dk-show" data-dk="reveal">Mostrar respuesta <kbd>Espacio</kbd></button>';
+      if (typeCard) focusTypeBox();
     } else {
       const p = K.preview(m.states.get(card.id), Date.now(), m.cfg);
       foot.innerHTML = '<div class="dk-grades" role="group" aria-label="¿Qué tal la recordabas?">' + K.GRADES.map((g, i) =>
         '<button type="button" class="dk-g dk-g' + (i + 1) + '" data-dk="grade" data-g="' + (i + 1) + '"><span class="dk-g-ivl">' + K.formatInterval(p[g]) + '</span><b>' + GRADE_LABELS[i] + '</b><kbd>' + (i + 1) + '</kbd></button>').join('') + '</div>';
     }
+  }
+
+  const CHECK_LABEL = { ok: 'Bien', close: 'Casi', off: 'Compara' };
+  function checkHtml(res) {
+    if (!res || res.level === 'empty') return '';
+    const words = res.answer.map(x => '<span class="dk-w is-' + x.st + (x.comma ? ' no-comma' : '') + '"' + (x.ref && x.st !== 'ok' ? ' title="' + esc(x.ref) + '"' : '') + '>' + esc(x.w) + '</span>').join(' ');
+    const valid = res.level !== 'ok' ? '<button type="button" class="dk-accept" data-dk="accept-typed">Mi respuesta también vale</button>' : '';
+    return '<section class="dk-verify is-' + res.level + '" aria-live="polite"><b class="dk-verify-verdict">' + CHECK_LABEL[res.level] + '</b>' +
+      '<p class="dk-verify-words" lang="de">' + words + '</p>' +
+      (res.notes.length ? '<ul class="dk-verify-notes">' + res.notes.map(n => '<li>' + esc(n) + '</li>').join('') + '</ul>' : '') +
+      (res.alt ? '<p class="dk-muted dk-small">Coincide con una respuesta que diste por buena.</p>' : '') + valid + '</section>';
+  }
+  function focusTypeBox() {
+    const box = $('dkType');
+    if (!box) return;
+    const fine = root.matchMedia ? root.matchMedia('(pointer: fine)').matches : true;
+    if (fine) { try { box.focus({ preventScroll: true }); box.setSelectionRange(box.value.length, box.value.length); } catch (e) {} }
+    box.addEventListener('input', () => { if (rv) rv.typed = box.value; });
+    box.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.stopPropagation(); reveal(); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); box.blur(); }
+    });
+  }
+  // «Mi respuesta también vale»: se guarda en la tarjeta (accept, una por línea).
+  function acceptTyped() {
+    if (!rv || !rv.card || !rv.typed) return;
+    const card = store().cards.find(c => c.id === rv.card.id);
+    if (!card) return;
+    const line = rv.typed.replace(/\s+/g, ' ').trim();
+    const list = String(card.accept || '').split('\n').map(x => x.trim()).filter(Boolean);
+    if (!list.includes(line)) list.push(line);
+    card.accept = list.join('\n'); card.updatedAt = Date.now();
+    invalidate(); touch(); flush();
+    rv.card = card;
+    paintReview();
+    toast('Guardada como respuesta válida de esta tarjeta');
   }
 
   function paintDone(m, stage, foot) {
@@ -418,6 +463,8 @@
 
   function reveal() {
     if (!rv || !rv.card || rv.revealed) return;
+    const box = $('dkType');
+    if (box) { rv.typed = box.value.trim(); box.blur(); }
     rv.revealed = true;
     paintReview();
     if (store().settings.autoSpeak === 'back') speak(cardTexts(rv.card, true).aText || cardTexts(rv.card, true).qText);
@@ -459,7 +506,7 @@
     const card = m.all.find(c => c.id === step.review.c);
     const r = countsFor(m, rv.deckIds, { shownNew: rv.shownNew, shownReview: rv.shownReview });
     rv.counts = r.counts; rv.nextLearnAt = r.nextLearnAt;
-    rv.card = card || r.card; rv.revealed = false; rv.shownAt = Date.now(); rv.last = null;
+    rv.card = card || r.card; rv.revealed = false; rv.shownAt = Date.now(); rv.last = null; rv.typed = '';
     paintReview();
     touch();
   }
@@ -470,7 +517,8 @@
     lastInteraction = Date.now();
     const act = b.dataset.dk;
     if (act === 'close') return closeReview();
-    if (act === 'reveal') { if (e.target.closest('.dk-speak, .dk-hint, .dk-more-ex, .dk-know, .dk-del')) return; return reveal(); }
+    if (act === 'reveal') { if (e.target.closest('.dk-speak, .dk-hint, .dk-more-ex, .dk-know, .dk-del, .dk-type-wrap')) return; return reveal(); }
+    if (act === 'accept-typed') { e.stopPropagation(); return acceptTyped(); }
     if (act === 'delete-current') { e.stopPropagation(); if (rv.card) { deleteCard(rv.card.id); showNext(); } return; }
     if (act === 'known-current') { e.stopPropagation(); if (rv.card) { setKnown(rv.card.id, true); showNext(); } return; }
     if (act === 'grade') return grade(Number(b.dataset.g));
@@ -705,6 +753,8 @@
           '<label>Nota (caso, separable, registro…)<textarea name="note" rows="2">' + esc(card ? card.note || '' : '') + '</textarea></label>' +
           '<label>Otras notas<textarea name="extra" rows="2">' + esc(card ? card.extra || '' : '') + '</textarea></label>' +
           '<label>Pista<input name="hint" class="dk-input" value="' + esc(card ? card.hint || '' : '') + '"></label></details>' +
+        '<label class="dk-check"><input type="checkbox" name="typeIn"' + (K.isTypeCard(card || {}) ? ' checked' : '') + '> Escribir la respuesta (frase)</label>' +
+        '<label>Otras respuestas válidas (una por línea)<textarea name="accept" rows="2" lang="de" placeholder="Ich habe heute keine Lust auszugehen.">' + esc(card ? card.accept || '' : '') + '</textarea></label>' +
         (card ? '' : '<label class="dk-check"><input type="checkbox" name="reverse"> Crear también la tarjeta al revés</label>') +
         '<div class="dk-sheet-actions">' +
           (card ? '<button type="button" data-dk="card-suspend" data-id="' + esc(card.id) + '">' + (card.suspended ? 'Reactivar' : 'Suspender') + '</button>' +
@@ -731,20 +781,24 @@
       else if (known.deletedAt) { delete known.deletedAt; known.updatedAt = now; }
     }
     const extra = String(data.get('extra') || '').trim(), hint = String(data.get('hint') || '').trim();
-    const optional = { example: String(data.get('example') || '').trim(), more: String(data.get('more') || '').trim(), note: String(data.get('note') || '').trim() };
+    const optional = { example: String(data.get('example') || '').trim(), more: String(data.get('more') || '').trim(), note: String(data.get('note') || '').trim(), accept: String(data.get('accept') || '').trim() };
+    const wantType = !!data.get('typeIn');
     if (existing) {
       Object.assign(existing, { front, back, deckId, updatedAt: now });
       if (extra) existing.extra = extra; else delete existing.extra;
       if (hint) existing.hint = hint; else delete existing.hint;
       // Vaciar es '' (no borrar la clave): la fusión nunca borra un campo por ausencia.
       for (const k of Object.keys(optional)) if (optional[k] || existing[k]) existing[k] = optional[k];
+      // Solo se guarda si cambia lo automático (o ya estaba fijado): 1 = sí, 0 = no.
+      const auto = K.isTypeCard(Object.assign({}, existing, { typeIn: undefined }));
+      if (existing.typeIn !== undefined || wantType !== auto) existing.typeIn = wantType ? 1 : 0;
       invalidate(); touch(); flush();
       if (reviewOpen() && rv.card && rv.card.id === existing.id) rv.card = existing;
       closeSheet();
       toast('Tarjeta guardada');
       return;
     }
-    const make = (f, b) => { const c = { id: shortId('k'), deckId, front: f, back: b, createdAt: now }; if (extra) c.extra = extra; if (hint) c.hint = hint; for (const k of Object.keys(optional)) if (optional[k]) c[k] = optional[k]; const nums = K.clozeNumbers(f); return nums.length ? nums.map(ord => Object.assign({}, c, { id: shortId('k'), kind: 'cloze', ord })) : [c]; };
+    const make = (f, b) => { const c = { id: shortId('k'), deckId, front: f, back: b, createdAt: now }; if (extra) c.extra = extra; if (hint) c.hint = hint; for (const k of Object.keys(optional)) if (optional[k]) c[k] = optional[k]; if (wantType && !K.isTypeCard(Object.assign({}, c, { back: b }))) c.typeIn = 1; const nums = K.clozeNumbers(f); return nums.length ? nums.map(ord => Object.assign({}, c, { id: shortId('k'), kind: 'cloze', ord })) : [c]; };
     const added = make(front, back);
     if (data.get('reverse') && !K.clozeNumbers(front).length) added.push(...make(back, front));
     s.cards.push(...added);
