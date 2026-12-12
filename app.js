@@ -1,7 +1,7 @@
 // ─── DATA ───────────────────────────────────────────────────────────────────
 
 const DB_KEY = 'alberto_piano_v2';
-const APP_VERSION = '2026-12-12-aleman-dictado-v559';
+const APP_VERSION = '2026-12-12-aleman-escuchar-sin-lag-v560';
 // Auth & sync globals — declared with var to avoid TDZ errors
 var _authMode = 'login';
 var _sbClient = null;
@@ -678,7 +678,7 @@ function _runCloudOperation(operation) {
 const _freshCloudSnapshots = new WeakSet();
 async function _waitForDiaryQuiet(epoch = _cloudAuthEpoch) {
   let delay;
-  while (epoch === _cloudAuthEpoch && (delay = globalThis.Diario?.typingDelay?.() || 0) > 0) {
+  while (epoch === _cloudAuthEpoch && (delay = globalThis.Diario?.typingDelay?.() || globalThis.GermanStudy?.typingDelay?.() || 0) > 0) {
     await new Promise(resolve => setTimeout(resolve, Math.min(delay, 200)));
   }
 }
@@ -688,14 +688,14 @@ async function syncToCloud(snapshotDb, revision) {
 }
 async function _syncToCloudNow(snapshotDb, revision) {
   const authEpoch = _cloudAuthEpoch;
-  if (globalThis.Diario?.typingDelay?.()) await _waitForDiaryQuiet(authEpoch);
+  if (globalThis.Diario?.typingDelay?.() || globalThis.GermanStudy?.typingDelay?.()) await _waitForDiaryQuiet(authEpoch);
   if (authEpoch !== _cloudAuthEpoch) return false;
   if (typeof flushSaveDataSoon === 'function') flushSaveDataSoon();
   try {
     const sb = getSB();
     const { data: { user }, error: authError } = await _cloudAuthUser(sb);
     if (authError) throw authError;
-    if (globalThis.Diario?.typingDelay?.()) await _waitForDiaryQuiet(authEpoch);
+    if (globalThis.Diario?.typingDelay?.() || globalThis.GermanStudy?.typingDelay?.()) await _waitForDiaryQuiet(authEpoch);
     if (authEpoch !== _cloudAuthEpoch) return false;
     _cloudSyncConnected = !!user;
     if (!user) { showSyncIndicator('Guardado local · conecta tu cuenta'); return false; }
@@ -707,7 +707,7 @@ async function _syncToCloudNow(snapshotDb, revision) {
       _setCloudStage('Leyendo la nube antes de subir');
       const read = await _cloudQuery(sb.from('user_data').select('data,updated_at').eq('id',user.id));
       if (read.error) throw read.error; // A failed read is NOT an empty account.
-      if (globalThis.Diario?.typingDelay?.()) await _waitForDiaryQuiet(authEpoch);
+      if (globalThis.Diario?.typingDelay?.() || globalThis.GermanStudy?.typingDelay?.()) await _waitForDiaryQuiet(authEpoch);
       if (authEpoch !== _cloudAuthEpoch) return false;
       const remote = read.data;
       const merged = DocumentSyncCore.mergeRemote(remote?.data || {}, snapshot);
@@ -724,7 +724,7 @@ async function _syncToCloudNow(snapshotDb, revision) {
         : await _cloudQuery(sb.from('user_data').insert(row).select('data,updated_at'));
       if (write.error) { if (write.error.code === '23505') continue; throw write.error; }
       if (!write.data) continue; // CAS conflict: reread and merge, never overwrite.
-      if (globalThis.Diario?.typingDelay?.()) await _waitForDiaryQuiet(authEpoch);
+      if (globalThis.Diario?.typingDelay?.() || globalThis.GermanStudy?.typingDelay?.()) await _waitForDiaryQuiet(authEpoch);
       if (authEpoch !== _cloudAuthEpoch) return false;
       // Give edits made during the request their clocks before accepting it.
       // Otherwise an old cloud field clock can overwrite unflushed text.
@@ -786,7 +786,7 @@ async function syncPendingCloudChanges() {
     try {
       while (true) {
         const epoch = _cloudAuthEpoch;
-        if (globalThis.Diario?.typingDelay?.()) await _waitForDiaryQuiet(epoch);
+        if (globalThis.Diario?.typingDelay?.() || globalThis.GermanStudy?.typingDelay?.()) await _waitForDiaryQuiet(epoch);
         if (epoch !== _cloudAuthEpoch) return false;
         if (typeof flushSaveDataSoon === 'function') flushSaveDataSoon();
         const meta = _readSyncMeta();
@@ -831,7 +831,7 @@ async function loadFromCloud(options = {}) {
 }
 async function _loadFromCloudNow(options = {}) {
   const authEpoch = _cloudAuthEpoch;
-  if (globalThis.Diario?.typingDelay?.()) await _waitForDiaryQuiet(authEpoch);
+  if (globalThis.Diario?.typingDelay?.() || globalThis.GermanStudy?.typingDelay?.()) await _waitForDiaryQuiet(authEpoch);
   if (authEpoch !== _cloudAuthEpoch) return false;
   try {
     const sb = getSB();
@@ -854,7 +854,7 @@ async function _loadFromCloudNow(options = {}) {
       .select('data,updated_at').eq('id', user.id));
 
     if (error) throw error; // An unavailable row is not an empty account.
-    if (globalThis.Diario?.typingDelay?.()) await _waitForDiaryQuiet(authEpoch);
+    if (globalThis.Diario?.typingDelay?.() || globalThis.GermanStudy?.typingDelay?.()) await _waitForDiaryQuiet(authEpoch);
     if (authEpoch !== _cloudAuthEpoch) return false;
     if (typeof flushSaveDataSoon === 'function') flushSaveDataSoon();
     if (!db || typeof db !== 'object' || Array.isArray(db)) return false;

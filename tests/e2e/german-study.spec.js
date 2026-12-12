@@ -518,3 +518,26 @@ test.describe('Deutsch installed PWA', () => {
     expect(await page.evaluate(() => db.deutschCards.reviews.length)).toBe(1);
   });
 });
+
+test('listening: typing is not interrupted by saving the whole document every 30 s', async ({ page }) => {
+  // El documento real pesa ~6 MB y cada guardado congela ~0,5 s: mientras se
+  // escribe en «Escuchar y traducir» no se guarda; al cerrar, sí.
+  await page.clock.install();
+  await page.addInitScript(() => {
+    const fake = { speak() {}, cancel() {}, getVoices: () => [], addEventListener() {} };
+    Object.defineProperty(window, 'speechSynthesis', { configurable: true, get: () => fake });
+    window.SpeechSynthesisUtterance = function(text) { this.text = text; };
+  });
+  await prepare(page);
+  await importPack(page, { schema: 'german-study-pack.v1', metadata: { title: 'Clase 4' }, cards: [
+    { type: 'es_de', front: 'derretir', back: 'schmelzen', example: 'Der Schnee schmilzt.', examples: ['Das Eis schmilzt in der Sonne. | El hielo se derrite al sol.'] },
+  ], exercises: [] });
+  await page.clock.runFor(2000);
+  await page.locator('#view-deutsch [data-dk="listen"]').click();
+  await page.evaluate(() => { window.__saves = 0; const orig = window.saveData; window.saveData = function() { window.__saves++; return orig.apply(this, arguments); }; });
+  for (let i = 0; i < 12; i++) { await page.locator('#dkListenHeard').press('a'); await page.clock.runFor(10000); }
+  expect(await page.evaluate(() => window.__saves)).toBe(0);
+  expect(await page.evaluate(() => GermanStudy.typingDelay())).toBeGreaterThan(0);
+  await page.locator('[data-dk="sheet-close"]').click();
+  await expect.poll(() => page.evaluate(() => window.__saves)).toBeGreaterThan(0);
+});

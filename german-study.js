@@ -108,18 +108,32 @@
 
   // ---------- Guardado tranquilo ----------
   let dirty = false, flushTimer = null;
+  let ls = null; // hoja «Escuchar y traducir» abierta (ver más abajo)
+  let listenTypedAt = 0;
+  // Mientras escribes en «Escuchar y traducir», ni el guardado del documento
+  // entero (~6 MB) ni la sincronización con la nube compiten con la tecla
+  // siguiente (como hace el Diario): esperan a 15 s sin escribir.
+  function typingDelay() {
+    const a = doc.activeElement;
+    if (!ls || doc.hidden || !a || (a.id !== 'dkListenHeard' && a.id !== 'dkListenAnswer')) return 0;
+    return Math.max(0, 15000 - (Date.now() - listenTypedAt));
+  }
   function touch() {
     dirty = true;
     try { if (typeof _localEditGeneration === 'number') _localEditGeneration++; } catch (e) {}
     // Guardar el documento entero cuesta ~0,5 s en un iPhone: con el repaso
     // abierto se guarda cada 5 min; siempre al cerrarlo y al cambiar de app.
-    if (!flushTimer) flushTimer = setTimeout(idleFlush, reviewOpen() ? 300000 : 30000);
+    // «Escuchar y traducir» cuenta como repaso: antes se guardaba cada 30 s y,
+    // con un documento de ~6 MB, cada guardado congelaba ~0,5 s lo que escribías.
+    if (!flushTimer) flushTimer = setTimeout(idleFlush, reviewOpen() || ls ? 300000 : 30000);
   }
   function idleFlush() {
     flushTimer = null;
     if (!dirty) return;
     // No en medio de un toque: espera a que la tarjeta esté pintada y leyéndose.
-    if (Date.now() - lastInteraction < 1500) { flushTimer = setTimeout(idleFlush, 1500); return; }
+    // Escuchando, las pausas para oír la frase son largas: espera 20 s quieto.
+    const calm = ls ? 20000 : 1500;
+    if (Date.now() - lastInteraction < calm) { flushTimer = setTimeout(idleFlush, calm); return; }
     flush();
   }
   function flush() {
@@ -659,7 +673,6 @@
   // del oído y no de leer la frase corregida. La app la compara con la traducción guardada y te
   // orienta («Bien», «Casi», «Compara»), sin notas ni recuentos: tú decides si
   // la tenías o si quieres que vuelva a salir más tarde en esta misma tanda.
-  let ls = null;
   const LISTEN_AGAIN_GAP = 4;
   function listenItems(scope) {
     const m = getModel();
@@ -1185,6 +1198,7 @@
   }
   function onSheetInput(e) {
     if (e.target.id === 'dkSearch') paintBrowse(e.target.value);
+    if (e.target.id === 'dkListenHeard' || e.target.id === 'dkListenAnswer') listenTypedAt = Date.now();
     lastInteraction = Date.now();
   }
   function onSheetChange(e) {
@@ -1355,7 +1369,7 @@
     root.addEventListener('storage', e => { if (e.key === 'alberto_piano_v2' && !ownsLock) { invalidate(); if (doc.body.dataset.view === 'deutsch' && !reviewOpen()) paint(); } });
     // Antes de sincronizar con la nube, lo pendiente se guarda (app.js llama a flushSaveDataSoon).
     const originalFlush = root.flushSaveDataSoon;
-    if (typeof originalFlush === 'function') root.flushSaveDataSoon = function() { if (dirty) flush(); return originalFlush.apply(this, arguments); };
+    if (typeof originalFlush === 'function') root.flushSaveDataSoon = function() { if (dirty && !typingDelay()) flush(); return originalFlush.apply(this, arguments); };
     setInterval(() => {
       try {
         advance();
@@ -1374,6 +1388,7 @@
     open: () => root.showView('deutsch'),
     review: deckKey => openReview(deckKey || null),
     listen: () => { root.showView('deutsch'); return openListen(); },
+    typingDelay,
     studyMore: () => studyMore(),
     free: () => { root.showView('deutsch'); return ensureSession('free').then(ok => { if (!ok) message('Hay una sesión de alemán abierta en otra pestaña.'); paint(); }); },
     openImport: () => { root.showView('deutsch'); openImport(); },

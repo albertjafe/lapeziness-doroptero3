@@ -447,9 +447,15 @@
   const ES_STOP = new Set(('a al ante con de del el en es la las le les lo los me mi mis nos o os para por que se si su sus te tu tus un una unas uno unos y ya ' +
     'yo tú el ella ello ellos ellas usted ustedes nosotros vosotros este esta esto ese esa eso estos estas esos esas muy he has ha hemos habéis han').split(' ').map(w => w.normalize('NFD').replace(/[̀-ͯ]/g, '')));
   const ES_SAME = { tele: 'television', tv: 'television', auto: 'coche', carro: 'coche', uni: 'universidad', facultad: 'universidad', vale: 'ok', okay: 'ok', chico: 'nino', chica: 'nina', crio: 'nino' };
+  // Números: «9» vale lo mismo que «nueve» (y en alemán, que «neun»).
+  const ES_NUM = {};
+  ('cero uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciseis diecisiete dieciocho diecinueve veinte ' +
+    'veintiuno veintidos veintitres veinticuatro veinticinco veintiseis veintisiete veintiocho veintinueve treinta').split(' ').forEach((w, i) => { ES_NUM[w] = String(i); });
+  ['cuarenta', 'cincuenta', 'sesenta', 'setenta', 'ochenta', 'noventa'].forEach((w, i) => { ES_NUM[w] = String(40 + 10 * i); });
+  ES_NUM.cien = '100'; ES_NUM.mil = '1000';
   function normWord(w) {
     const n = String(w || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9ñ]+/g, '');
-    return ES_SAME[n] || n;
+    return ES_SAME[n] || ES_NUM[n] || n;
   }
   function editDistance(a, b, max) {
     if (Math.abs(a.length - b.length) > max) return max + 1;
@@ -518,6 +524,17 @@
   for (const g of DE_SAME) for (const w of g) DE_SAME_MAP.set(w, g[0]);
   const DE_CONTRACT = [[/\bin dem\b/gi, 'im'], [/\bin das\b/gi, 'ins'], [/\ban dem\b/gi, 'am'], [/\ban das\b/gi, 'ans'], [/\bzu dem\b/gi, 'zum'], [/\bzu der\b/gi, 'zur'],
     [/\bbei dem\b/gi, 'beim'], [/\bvon dem\b/gi, 'vom'], [/\bzu hause\b/gi, 'zuhause'], [/\bnach hause\b/gi, 'nachhause']];
+  const DE_NUM = new Map();
+  (function() {
+    const ones = ['null', 'eins', 'zwei', 'drei', 'vier', 'fünf', 'sechs', 'sieben', 'acht', 'neun', 'zehn', 'elf', 'zwölf', 'dreizehn', 'vierzehn', 'fünfzehn', 'sechzehn', 'siebzehn', 'achtzehn', 'neunzehn'];
+    const tens = { 20: 'zwanzig', 30: 'dreißig', 40: 'vierzig', 50: 'fünfzig', 60: 'sechzig', 70: 'siebzig', 80: 'achtzig', 90: 'neunzig' };
+    ones.forEach((w, i) => DE_NUM.set(w, String(i)));
+    for (const t in tens) {
+      DE_NUM.set(tens[t], t);
+      for (let u = 1; u < 10; u++) DE_NUM.set((u === 1 ? 'ein' : ones[u]) + 'und' + tens[t], String(+t + u));
+    }
+    DE_NUM.set('hundert', '100'); DE_NUM.set('einhundert', '100'); DE_NUM.set('tausend', '1000'); DE_NUM.set('eintausend', '1000');
+  })();
   function deFold(w) { return w.replace(/ae/g, 'ä').replace(/oe/g, 'ö').replace(/ue/g, 'ü').replace(/ss/g, 'ß'); }
   function deStrip(w) { return w.normalize('NFC').replace(/[^\p{L}\p{N}'-]+/gu, ''); }
   function deTokens(text) {
@@ -526,12 +543,14 @@
     return t.split(/\s+/).map(w => ({ w, c: deStrip(w) })).filter(x => x.c).map(x => {
       const low = x.c.toLowerCase();
       const fold = deFold(low).replace(/ß/g, 'ss');
-      return { w: x.w, c: x.c, low, key: DE_SAME_MAP.get(low) || low, fold, base: fold.replace(/ä/g, 'a').replace(/ö/g, 'o').replace(/ü/g, 'u') };
+      const num = /^\d+$/.test(low) ? String(+low) : DE_NUM.get(low) || '';
+      return { w: x.w, c: x.c, low, num, key: DE_SAME_MAP.get(low) || low, fold, base: fold.replace(/ä/g, 'a').replace(/ö/g, 'o').replace(/ü/g, 'u') };
     });
   }
   // Cómo se parecen dos palabras: exact, same (equivalencia), case, umlaut, typo o null.
   function deMatch(a, r) {
     if (a.c === r.c) return 'exact';
+    if (a.num && a.num === r.num) return 'exact';
     if (a.key === r.key && a.low !== r.low) return 'same';
     if (a.low === r.low) return 'case';
     if (a.fold === r.fold || a.base === r.base) return 'umlaut';

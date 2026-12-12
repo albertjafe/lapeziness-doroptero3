@@ -271,6 +271,13 @@ describe('Deutsch listen: dictation (checkDictation)', () => {
     const c = C.checkDictation('Er hat den Mann geholfen', 'Er hat dem Mann geholfen.');
     expect(c.notes).toEqual(['Artículo: dem Mann (no den)']);
   });
+  it('a number in digits is worth the same as in words (German and Spanish)', () => {
+    expect(C.checkDictation('Der Kurs beginnt um 9', 'Der Kurs beginnt um neun.')).toMatchObject({ level: 'ok', notes: [] });
+    expect(C.checkDictation('Ich bin 25 Jahre alt', 'Ich bin fünfundzwanzig Jahre alt.').level).toBe('ok');
+    expect(C.checkDictation('Er kommt um zwölf', 'Er kommt um 12.').level).toBe('ok');
+    expect(C.checkTranslation('El curso empieza a las 9', 'El curso empieza a las nueve.').level).toBe('ok');
+    expect(C.checkTranslation('tengo veinte años', 'Tengo 20 años.').level).toBe('ok');
+  });
   it('says what is missing or different', () => {
     const r = C.checkDictation('Ich gehe Bahnhof', ref);
     expect(r.level).toBe('off');
