@@ -81,3 +81,50 @@ test('button sounds recover when the audio output stops advancing', async ({ pag
   await page.mouse.click(5, 300);
   expect((await page.evaluate(() => _audioDiag().resets)).length).toBe(before);
 });
+
+// La frase en alemán perdía sus primeras palabras: la salida (Bluetooth) estaba
+// dormida o Chrome recortaba la frase dicha justo tras cancel(). Ahora se
+// despierta la salida con una señal inaudible que dura mientras habla y, si
+// hace falta, se espera un poco antes de hablar.
+test('German speech wakes the audio output first and keeps it awake while speaking', async ({ page }) => {
+  await page.addInitScript(() => {
+    const calls = [];
+    window.__speech = calls;
+    const fake = {
+      speaking: false, pending: false,
+      getVoices: () => [], addEventListener() {},
+      cancel() { calls.push(['cancel', performance.now()]); if (this.cur) { const u = this.cur; this.cur = null; this.speaking = false; u.onend && u.onend(); } },
+      speak(u) { calls.push(['speak', performance.now(), u.text]); this.cur = u; this.speaking = true; },
+      finish() { const u = this.cur; this.cur = null; this.speaking = false; u && u.onend && u.onend(); },
+    };
+    Object.defineProperty(window, 'speechSynthesis', { value: fake, configurable: true });
+    window.SpeechSynthesisUtterance = function (t) { this.text = t; };
+    const realStart = OscillatorNode.prototype.start, realStop = OscillatorNode.prototype.stop;
+    window.__osc = { started: 0, stopped: 0 };
+    OscillatorNode.prototype.start = function (...a) { window.__osc.started++; return realStart.apply(this, a); };
+    OscillatorNode.prototype.stop = function (...a) { window.__osc.stopped++; return realStop.apply(this, a); };
+  });
+  await open(page);
+  await page.waitForFunction(() => window.GermanStudy && GermanStudy._debug && GermanStudy._debug.speak);
+  await page.mouse.click(5, 300);
+  // Primera frase con la salida recién abierta: espera antes de hablar.
+  const t0 = await page.evaluate(() => { const t = performance.now(); GermanStudy._debug.speak('Guten Morgen'); return t; });
+  expect(await page.evaluate(() => __speech.filter(c => c[0] === 'speak').length)).toBe(0);
+  await page.waitForFunction(() => __speech.some(c => c[0] === 'speak'));
+  const firstAt = await page.evaluate(() => __speech.find(c => c[0] === 'speak')[1]);
+  expect(firstAt - t0).toBeGreaterThan(200);
+  expect(await page.evaluate(() => __osc.started)).toBeGreaterThan(0);
+  // Otra frase mientras suena la primera: cortar, esperar un poco y hablar.
+  await page.waitForTimeout(600);
+  await page.evaluate(() => GermanStudy._debug.speak('Wie geht es dir?'));
+  await page.waitForFunction(() => __speech.filter(c => c[0] === 'speak').length === 2);
+  const [cancel, second] = await page.evaluate(() => {
+    const cancels = __speech.filter(c => c[0] === 'cancel');
+    return [cancels[cancels.length - 1][1], __speech.filter(c => c[0] === 'speak')[1][1]];
+  });
+  expect(second - cancel).toBeGreaterThan(90);
+  // Al terminar la frase, la señal se apaga.
+  const before = await page.evaluate(() => __osc.stopped);
+  await page.evaluate(() => speechSynthesis.finish());
+  expect(await page.evaluate(() => __osc.stopped)).toBeGreaterThan(before);
+});
