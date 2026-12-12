@@ -252,6 +252,32 @@ describe('Deutsch listen and translate', () => {
   });
 });
 
+describe('Deutsch listen: dictation (checkDictation)', () => {
+  const ref = 'Ich gehe zum Bahnhof, weil ich müde bin.';
+  it('ignores punctuation and commas, accepts the exact sentence', () => {
+    expect(C.checkDictation('Ich gehe zum Bahnhof weil ich müde bin', ref)).toMatchObject({ level: 'ok', notes: [] });
+    expect(C.checkDictation('  ', ref).level).toBe('empty');
+  });
+  it('points at nouns without capital and Umlaut', () => {
+    const r = C.checkDictation('Ich gehe zum bahnhof, weil ich muede bin', ref);
+    expect(r.level).toBe('close');
+    expect(r.notes).toEqual(['Sustantivo con mayúscula: Bahnhof', 'Umlaut / ß: müde']);
+  });
+  it('names a changed article as such (gender or case)', () => {
+    const g = C.checkDictation('Die Eis schmilzt in der Sonne', 'Das Eis schmilzt in der Sonne.');
+    expect(g.level).toBe('close');
+    expect(g.notes).toEqual(['Artículo: Das Eis (no Die)']);
+    expect(g.answer[0]).toMatchObject({ st: 'gender', ref: 'Das' });
+    const c = C.checkDictation('Er hat den Mann geholfen', 'Er hat dem Mann geholfen.');
+    expect(c.notes).toEqual(['Artículo: dem Mann (no den)']);
+  });
+  it('says what is missing or different', () => {
+    const r = C.checkDictation('Ich gehe Bahnhof', ref);
+    expect(r.level).toBe('off');
+    expect(r.notes.join(' | ')).toContain('Falta: zum weil ich müde bin');
+  });
+});
+
 describe('Deutsch typed sentences (checkGerman)', () => {
   const ref = 'Ich weiß, dass du wenig Zeit hast.';
   it('only sentences get the box, unless the card says otherwise', () => {

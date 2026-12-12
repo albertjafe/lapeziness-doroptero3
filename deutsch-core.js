@@ -605,8 +605,31 @@
       if (res.answer[0].st === 'extra' && res.reference[0].st === 'missing') { res.answer[0].st = 'gender'; res.answer[0].ref = ref[0].c; res.reference[0].st = 'ok'; }
     } else res.gender = { want: ref[0].c, got: '', noun: ref[1].c };
   }
-  function scoreOne(ans, ref, word) {
+  // Dictado (escuchar y escribir): la coma no cuenta, y un artículo cambiado
+  // («die Hund» por «der Hund», «den» por «dem») se dice como tal: género o caso.
+  function articlePass(ans, ref, res) {
+    res.articles = [];
+    const A = res.answer, R = res.reference;
+    for (let a = 0; a < A.length; a++) {
+      if (A[a].st !== 'extra' || !DE_ART_ANY.has(ans[a].low)) continue;
+      const b = A.findIndex((x, k) => k > a && x.at !== undefined && (x.st === 'ok' || x.st === 'case' || x.st === 'umlaut' || x.st === 'typo'));
+      const j = b >= 0 ? A[b].at - 1 : -1;
+      if (j < 0 || R[j].st !== 'missing' || !DE_ART_ANY.has(ref[j].low)) continue;
+      A[a].st = 'gender'; A[a].ref = ref[j].c; R[j].st = 'ok';
+      res.articles.push({ want: ref[j].c, got: ans[a].c, noun: ref[j + 1] ? ref[j + 1].c : '' });
+    }
+  }
+  function scoreOne(ans, ref, word, dict) {
     const res = checkGermanOne(ans, ref);
+    if (dict) {
+      res.answer.forEach(x => { x.comma = false; });
+      articlePass(ans, ref, res);
+      const count = st => res.answer.filter(x => x.st === st).length;
+      res.missing = res.reference.filter(x => x.st === 'missing').map(x => x.c);
+      const is = res.issues = { case: count('case'), umlaut: count('umlaut'), typo: count('typo'), order: count('order'), extra: count('extra'), missing: res.missing.length, comma: 0, article: res.articles.length };
+      res.cost = is.case + is.umlaut * 0.5 + is.typo + is.order * 2 + is.extra * 2 + is.missing * 2 + is.article * 2;
+      return res;
+    }
     if (!word) return res;
     // Mayúscula donde va minúscula (p. ej. «Der» al empezar): no cuenta.
     res.answer.forEach(x => { if (x.st === 'case' && x.ref && x.ref[0] === x.ref[0].toLowerCase()) x.st = 'ok'; x.comma = false; });
@@ -619,20 +642,21 @@
     return res;
   }
   function checkGerman(answer, reference, accept, opts) {
-    const word = !!(opts && opts.word);
+    const word = !!(opts && opts.word), dict = !!(opts && opts.dictation);
     const ans = deTokens(answer);
     if (!ans.length) return { level: 'empty', answer: [], reference: deTokens(reference).map(t => ({ w: t.w, st: 'missing' })), notes: [], issues: {} };
     const refs = (Array.isArray(reference) ? reference : [reference]).concat(String(accept || '').split('\n').map(x => x.trim()).filter(Boolean));
     let best = null;
-    refs.forEach((r, k) => { const res = scoreOne(ans, deTokens(r), word); res.alt = k > 0 && !(Array.isArray(reference) && k < reference.length) ? r : ''; if (!best || res.cost < best.cost) best = res; });
+    refs.forEach((r, k) => { const res = scoreOne(ans, deTokens(r), word, dict); res.alt = k > 0 && !(Array.isArray(reference) && k < reference.length) ? r : ''; if (!best || res.cost < best.cost) best = res; });
     const is = best.issues;
-    const big = is.order + is.extra + is.missing;
+    const big = is.order + is.extra + is.missing + (is.article || 0);
     best.level = best.gender ? 'off' : !best.cost ? 'ok' : !big && !is.typo && is.case + is.umlaut + is.comma <= 2 ? 'close' : big <= 1 && best.cost <= 3 ? 'close' : 'off';
     const pick = st => best.answer.filter(x => x.st === st);
     const notes = [];
     if (best.gender) notes.push(best.gender.got
       ? 'Género: ' + best.gender.want + ' ' + best.gender.noun + ' (no ' + best.gender.got + ')'
       : 'Falta el artículo: ' + best.gender.want + ' ' + best.gender.noun);
+    (best.articles || []).forEach(x => notes.push('Artículo: ' + x.want + (x.noun ? ' ' + x.noun : '') + ' (no ' + x.got + ')'));
     const upper = w => !!w && w[0] !== w[0].toLowerCase();
     const caseWords = pick('case');
     const starts = caseWords.filter(x => upper(x.ref) && x.at === 0 && !word);
@@ -659,6 +683,8 @@
   }
   // Calificación que se sugiere (él la confirma): lo que tardó en empezar a
   // escribir dice cuánto le costó recordarla. Nunca se aplica sola.
+  // Dictado: lo que oíste, comparado con la frase alemana guardada.
+  function checkDictation(answer, de) { return checkGerman(answer, de, '', { dictation: true }); }
   function suggestGrade(level, startMs) {
     if (level === 'off') return 1;
     if (level === 'close') return 2;
@@ -718,6 +744,6 @@
     fresh, answer, preview, formatInterval, buildStates, todayCounts, next,
     htmlToText, decodeEntities, clozeNumbers, clozeParts, plainCloze, hash, deckIdFor, textCardId,
     splitRows, parseText, parsePack, insert, exportText, parseExamples, examplesText, cardExtras,
-    listenPool, checkTranslation, isTypeCard, checkGerman, checkCard, backVariants, suggestGrade,
+    listenPool, checkTranslation, checkDictation, isTypeCard, checkGerman, checkCard, backVariants, suggestGrade,
   };
 });

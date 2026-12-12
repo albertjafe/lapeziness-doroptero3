@@ -307,6 +307,10 @@ html.dk-sheet-open, html.dk-sheet-open body { overflow: hidden; }
 .dk-listen-line .is-miss { text-decoration: underline 2px color-mix(in srgb, #d49a1f 70%, transparent); text-underline-offset: 4px; }
 .dk-listen-card { margin: 0; font-size: 15px; color: var(--text2); }
 .dk-listen-card b { font-family: var(--dk-serif); font-size: 17px; color: var(--text); }
+/* Dictado (v559): la caja en alemán y su comprobación, dentro de la hoja. */
+.dk-listen-form .dk-listen-heard { font-family: var(--dk-serif); font-size: 20px; }
+.dk-sheet-listen .dk-listen-dict { max-width: none; justify-self: stretch; }
+.dk-sheet-listen .dk-listen-dict .dk-verify-verdict { text-transform: none; letter-spacing: 0; font-size: 15px; }
 .dk-listen-scope { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--text3); }
 .dk-listen-scope input { width: 18px; height: 18px; }
 

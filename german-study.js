@@ -604,10 +604,13 @@
       el.addEventListener('submit', onSheetSubmit);
       el.addEventListener('input', onSheetInput);
       el.addEventListener('change', onSheetChange);
+      el.addEventListener('focusin', e => { if (ls && (e.target.id === 'dkListenHeard' || e.target.id === 'dkListenAnswer')) ls.lastBox = e.target.id; });
       el.addEventListener('keydown', e => {
         if (e.key === 'Escape') { e.stopPropagation(); closeSheet(); return; }
         // Intro corrige (Mayús+Intro, salto de línea); con el teclado en pantalla, «Hecho» hace lo mismo.
         if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target.id === 'dkListenAnswer') { e.preventDefault(); checkListen(); }
+        // Intro en el dictado pasa a la traducción (las dos se corrigen juntas).
+        if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target.id === 'dkListenHeard') { e.preventDefault(); const es = $('dkListenAnswer'); if (es) es.focus(); }
       });
       el.addEventListener('dragover', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { e.preventDefault(); el.classList.add('is-drop'); } });
       el.addEventListener('dragleave', () => el.classList.remove('is-drop'));
@@ -649,8 +652,11 @@
   }
 
   // ---------- Escuchar y traducir ----------
-  // Suena una frase de «Más ejemplos» (las que tienen traducción) y escribes en
-  // español qué significa. La app la compara con la traducción guardada y te
+  // Suena una frase de «Más ejemplos» (las que tienen traducción), escribes en
+  // alemán lo que oyes (dictado, se comprueba como las frases de v556: sin
+  // contar la puntuación, con mayúsculas, Umlaut y artículos) y en español qué
+  // significa. Las dos cajas se corrigen juntas, para que la traducción salga
+  // del oído y no de leer la frase corregida. La app la compara con la traducción guardada y te
   // orienta («Bien», «Casi», «Compara»), sin notas ni recuentos: tú decides si
   // la tenías o si quieres que vuelva a salir más tarde en esta misma tanda.
   let ls = null;
@@ -674,7 +680,7 @@
       openSheet('Escuchar y traducir', '<p class="dk-muted">Aún no hay frases con traducción. Salen de «Más ejemplos» de tus tarjetas (líneas «alemán | español»).</p>', 'dk-sheet-listen');
       return;
     }
-    ls = { scope, queue: shuffle(pool.items), item: null, result: null, showDe: false, answer: '' };
+    ls = { scope, queue: shuffle(pool.items), item: null, result: null, dict: null, showDe: false, answer: '', heard: '' };
     openSheet('Escuchar y traducir', '', 'dk-sheet-listen');
     nextListen();
     if (!(await ensureSession('listen'))) toast('El tiempo de esta sesión se cuenta en la otra pestaña.');
@@ -689,21 +695,33 @@
     if (!ls) return;
     if (!ls.queue.length) ls.queue = shuffle(listenItems(ls.scope).items);
     ls.item = ls.queue.shift();
-    ls.result = null; ls.showDe = false; ls.answer = '';
+    ls.result = null; ls.dict = null; ls.showDe = false; ls.answer = ''; ls.heard = '';
     paintListen();
     speak(ls.item.de);
-    const input = $('dkListenAnswer');
+    const input = $('dkListenHeard');
     if (input && !matchMedia('(pointer: coarse)').matches) input.focus();
   }
   function checkListen() {
     if (!ls || !ls.item) return;
     resumeIfPaused();
-    const input = $('dkListenAnswer');
-    ls.answer = input ? input.value.trim() : ls.answer;
+    keepListenDraft();
+    ls.answer = ls.answer.trim(); ls.heard = ls.heard.trim();
     ls.result = K.checkTranslation(ls.answer, ls.item.es);
+    ls.dict = K.checkDictation(ls.heard, ls.item.de);
     paintListen();
     const next = doc.querySelector('#dkSheetBody [data-dk="listen-next"].dk-primary, #dkSheetBody [data-dk="listen-again"].dk-primary');
     if (next) next.focus();
+  }
+  // Tras volver a escucharla, el cursor sigue en la caja donde escribías.
+  function refocusListen() {
+    if (ls.result || matchMedia('(pointer: coarse)').matches) return;
+    const box = $(ls.lastBox || 'dkListenHeard');
+    if (box) box.focus();
+  }
+  function keepListenDraft() {
+    const es = $('dkListenAnswer'), de = $('dkListenHeard');
+    if (es) ls.answer = es.value;
+    if (de) ls.heard = de.value;
   }
   const LISTEN_VERDICT = {
     ok: ['is-ok', 'Bien', 'Coincide con la traducción guardada.'],
@@ -726,6 +744,8 @@
     if (!r) {
       body.innerHTML = play + de +
         '<form id="dkListenForm" class="dk-listen-form" autocomplete="off">' +
+          '<label for="dkListenHeard">¿Qué has oído?</label>' +
+          '<textarea id="dkListenHeard" class="dk-input dk-listen-heard" rows="2" lang="de" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="Escribe en alemán lo que oyes" enterkeyhint="next">' + esc(ls.heard) + '</textarea>' +
           '<label for="dkListenAnswer">¿Qué significa?</label>' +
           '<textarea id="dkListenAnswer" class="dk-input" rows="2" lang="es" spellcheck="false" autocapitalize="sentences" placeholder="Escribe la frase en español" enterkeyhint="done">' + esc(ls.answer) + '</textarea>' +
           '<div class="dk-sheet-actions"><button type="button" data-dk="listen-skip">No lo sé</button><span class="dk-grow"></span><button type="submit" class="dk-primary">Corregir <kbd>Intro</kbd></button></div>' +
@@ -733,9 +753,16 @@
       return;
     }
     const v = LISTEN_VERDICT[r.level];
-    const again = r.level === 'off' || r.level === 'empty';
-    body.innerHTML = play + de +
-      '<div class="dk-listen-verdict ' + v[0] + '" role="status"><b>' + v[1] + '</b><span>' + v[2] + '</span></div>' +
+    const d = ls.dict;
+    const dictOff = !!d && d.level === 'off';
+    const again = r.level === 'off' || r.level === 'empty' || dictOff;
+    const dictHtml = d && d.level !== 'empty'
+      ? '<section class="dk-verify dk-listen-dict is-' + d.level + '" role="status"><b class="dk-verify-verdict">Lo que oíste · ' + CHECK_LABEL[d.level] + '</b>' +
+          '<p class="dk-verify-words" lang="de">' + d.answer.map(x => '<span class="dk-w is-' + x.st + '"' + (x.ref && x.st !== 'ok' ? ' title="' + esc(x.ref) + '"' : '') + '>' + esc(x.w) + '</span>').join(' ') + '</p>' +
+          (d.notes.length ? '<ul class="dk-verify-notes">' + d.notes.map(n => '<li>' + esc(n) + '</li>').join('') + '</ul>' : '') + '</section>'
+      : '';
+    body.innerHTML = play + de + dictHtml +
+      '<div class="dk-listen-verdict ' + v[0] + '" role="status"><b>' + (dictHtml ? 'Lo que significa · ' : '') + v[1] + '</b><span>' + v[2] + '</span></div>' +
       (r.answer.length ? '<p class="dk-listen-line"><small>Tú</small><span>' + words(r.answer) + '</span></p>' : '') +
       '<p class="dk-listen-line"><small>Traducción</small><span>' + words(r.reference) + '</span></p>' +
       (card ? '<p class="dk-listen-card"><span>' + esc(q) + '</span> · <b lang="de">' + esc(card.back) + '</b></p>' : '') +
@@ -746,10 +773,9 @@
   function onListenClick(act) {
     if (!ls || !ls.item) return false;
     resumeIfPaused();
-    if (act === 'listen-play') { speak(ls.item.de); return true; }
-    if (act === 'listen-slow') { speak(ls.item.de, 0.7); return true; }
-    if (act === 'listen-show-de') { const input = $('dkListenAnswer'); if (input) ls.answer = input.value; ls.showDe = !ls.showDe; paintListen(); return true; }
-    if (act === 'listen-skip') { const input = $('dkListenAnswer'); if (input) input.value = ''; checkListen(); return true; }
+    if (act === 'listen-play' || act === 'listen-slow') { speak(ls.item.de, act === 'listen-slow' ? 0.7 : undefined); refocusListen(); return true; }
+    if (act === 'listen-show-de') { keepListenDraft(); ls.showDe = !ls.showDe; paintListen(); return true; }
+    if (act === 'listen-skip') { ['dkListenAnswer', 'dkListenHeard'].forEach(id => { const el = $(id); if (el) el.value = ''; }); checkListen(); return true; }
     if (act === 'listen-next') { nextListen(); return true; }
     if (act === 'listen-again') { ls.queue.splice(Math.min(LISTEN_AGAIN_GAP, ls.queue.length), 0, ls.item); nextListen(); return true; }
     return false;
@@ -1230,7 +1256,7 @@
         '<button type="button" data-dk="stats"><span aria-hidden="true">▦</span>Progreso</button>' +
         '<button type="button" data-dk="settings"><span aria-hidden="true">⚙</span>Ajustes</button>' +
       '</nav>' + decks +
-      '<div class="dk-side">' + (m.all.length ? '<button type="button" class="dk-side-card dk-listen-entry" data-dk="listen"><span class="dk-eyebrow">Escuchar y traducir</span><b>¿Qué significa?</b><small>Oyes una frase de tus ejemplos y la escribes en español.</small></button>' : '') + (s && s.mode === 'free' ? '' :
+      '<div class="dk-side">' + (m.all.length ? '<button type="button" class="dk-side-card dk-listen-entry" data-dk="listen"><span class="dk-eyebrow">Escuchar y traducir</span><b>¿Qué significa?</b><small>Oyes una frase de tus ejemplos, la escribes en alemán y dices qué significa.</small></button>' : '') + (s && s.mode === 'free' ? '' :
         '<button type="button" class="dk-side-card" data-dk="free"><span class="dk-eyebrow">Estudio libre</span><b>Fuera de las tarjetas</b><small>Fichas, escuchar o hablar: el tiempo también cuenta.</small></button>') +
         hucha() + '</div>';
   }

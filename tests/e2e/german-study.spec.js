@@ -151,8 +151,18 @@ test('listen and translate: a random example plays, the typed Spanish is compare
   await expect(sheet.locator('.dk-listen-de')).toHaveCount(0);
   await sheet.locator('[data-dk="listen-slow"]').click();
   await expect.poll(() => page.evaluate(() => window.__spoken.at(-1).rate)).toBe(0.7);
+  // Primero lo que se oye, en alemán: Intro pasa a la traducción.
+  await expect(sheet.locator('#dkListenHeard')).toBeFocused();
+  await sheet.locator('#dkListenHeard').fill('Das Eis schmilzt in die sonne');
+  await sheet.locator('#dkListenHeard').press('Enter');
+  await expect(sheet.locator('#dkListenAnswer')).toBeFocused();
+  await expect(sheet.locator('.dk-listen-dict')).toHaveCount(0);
   await sheet.locator('#dkListenAnswer').fill('el hielo se derrite con el sol');
   await sheet.locator('#dkListenAnswer').press('Enter');
+  await expect(sheet.locator('.dk-listen-dict')).toContainText('Lo que oíste · Casi');
+  await expect(sheet.locator('.dk-listen-dict .dk-verify-notes')).toContainText('Artículo: der Sonne (no die)');
+  await expect(sheet.locator('.dk-listen-dict .dk-verify-notes')).toContainText('Sustantivo con mayúscula: Sonne');
+  await expect(sheet.locator('.dk-listen-dict .dk-w.is-gender')).toHaveText('die');
   await expect(sheet.locator('.dk-listen-verdict')).toContainText('Bien');
   await expect(sheet.locator('.dk-listen-de')).toHaveText('Das Eis schmilzt in der Sonne.');
   await expect(sheet.locator('.dk-listen-line').last()).toContainText('El hielo se derrite al sol.');
@@ -161,6 +171,7 @@ test('listen and translate: a random example plays, the typed Spanish is compare
   await sheet.locator('[data-dk="listen-next"]').click();
   await sheet.locator('[data-dk="listen-skip"]').click();
   await expect(sheet.locator('.dk-listen-verdict')).toContainText('Sin respuesta');
+  await expect(sheet.locator('.dk-listen-dict')).toHaveCount(0);
   await expect(sheet.locator('[data-dk="listen-again"]')).toHaveClass(/dk-primary/);
   await page.waitForTimeout(1300);
   await sheet.locator('[data-dk="sheet-close"]').click();
