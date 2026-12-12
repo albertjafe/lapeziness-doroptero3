@@ -5,17 +5,38 @@ for (const [mode, width, motion] of [['light', 1366, 'no-preference'], ['dark', 
     await page.setViewportSize({ width, height: 768 });
     await page.emulateMedia({ colorScheme: mode, reducedMotion: motion });
     await page.route('https://**', route => route.abort());
-    await page.addInitScript(() => {
+    await page.addInitScript(populated => {
+      const observer = new MutationObserver(() => {
+        const splash = document.getElementById('splashScreen');
+        if (splash?.classList.contains('gone')) {
+          performance.mark('desktop-revealed');
+          observer.disconnect();
+        }
+      });
+      observer.observe(document, { subtree: true, attributes: true, attributeFilter: ['class'] });
       Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0' });
       localStorage.setItem('alberto_piano_v2', JSON.stringify({
         competitionPlanningSeedVersion: 999,
         obras: [{ id: 'b', name: 'Partita', composer: 'Bach', movimientos: [] }],
+        habitosSimples: populated ? ['Leer', 'Caminar', 'Componer'].map((title, i) => ({
+          id: 'h' + i, title, since: '2025-01-01'
+        })) : [],
+        deutschCards: populated ? {
+          version: 1, decks: [{ id: 'deck', name: 'Alemán' }],
+          cards: [{ id: 'a', deckId: 'deck', front: 'die Musik', back: 'la música', createdAt: Date.now() }],
+          reviews: [], settings: {}
+        } : undefined,
         eventos: [], sesiones: [], registro: [], sessionPlants: [], forestPlants: []
       }));
-    });
+    }, mode === 'light');
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     await expect(page.locator('html')).toHaveClass(/desktop-launch/);
     await expect(page.locator('#splashScreen')).toHaveClass(/gone/, { timeout: 2000 });
+    const timing = await page.evaluate(() => ({
+      ready: Math.round(performance.getEntriesByType('navigation')[0].domContentLoadedEventEnd),
+      revealed: Math.round(performance.getEntriesByName('desktop-revealed')[0].startTime)
+    }));
+    console.log('Apertura', mode, timing);
     await expect(page.locator('.splash-piano')).toHaveCSS('animation-name', 'none');
     if (motion === 'reduce') await expect(page.locator('.splash-inner')).toHaveCSS('animation-name', 'none');
     await page.evaluate(() => { closeModal('modalCloudSync'); showView('session'); });
@@ -25,12 +46,15 @@ for (const [mode, width, motion] of [['light', 1366, 'no-preference'], ['dark', 
     const layout = await page.evaluate(() => {
       const tiles = [...document.querySelectorAll('#mv2Hoy .mv2-tile')];
       const rects = tiles.map(t => t.getBoundingClientRect());
+      const rooms = document.querySelector('#mv2Hoy .mv2-aulas').getBoundingClientRect();
       return {
+        fullWidth: Math.abs(rooms.width - document.getElementById('mv2Hoy').getBoundingClientRect().width) <= 1,
         aligned: rects.every(r => r.top === rects[0].top),
         fits: rects.every(r => r.left >= 0 && r.right <= innerWidth + 1),
         scroll: document.documentElement.scrollWidth - innerWidth
       };
     });
+    expect(layout.fullWidth).toBe(true);
     expect(layout.aligned).toBe(true);
     expect(layout.fits).toBe(true);
     expect(layout.scroll).toBeLessThanOrEqual(1);

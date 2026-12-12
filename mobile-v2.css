@@ -530,7 +530,7 @@ html.mv2-desk #mv2Hoy .mv2-ring {
   background: conic-gradient(var(--accent) calc(var(--p) * 1%), color-mix(in srgb, var(--accent) 15%, var(--bg2)) 0);
 }
 html.mv2-desk #mv2Hoy .mv2-ring span {
-  width: 100px; height: 100px; font-size: 18px; font-weight: 680; letter-spacing: -.04em;
+  width: 100px; height: 100px; font-size: 17px; font-weight: 680; letter-spacing: -.04em;
 }
 html.mv2-desk #mv2Hoy .mv2-ring small { margin-top: 5px; font-size: 12px; letter-spacing: normal; }
 html.mv2-desk #mv2Hoy .mv2-summary-copy { gap: 6px; overflow-wrap: anywhere; }
@@ -557,9 +557,27 @@ html.mv2-desk #mv2Hoy .dk-hoy-go { align-self: center; display: inline-flex; ali
 html.mv2-desk #mv2Hoy :is(.has-due,.has-more) .dk-hoy-go { background: var(--desk-blue); }
 html.mv2-desk #mv2Hoy .dk-hoy-more { gap: 6px; padding: 0 18px 14px 58px; }
 html.mv2-desk #mv2Hoy .mv2-lbl.has-ico { gap: 10px; }
-html.mv2-desk #mv2Hoy .mv2-aulas-head b { padding-left: 40px; }
-html.mv2-desk #mv2Hoy .mv2-aulas-head .mv2-chev { font: 400 24px/1 system-ui; color: var(--text3); }
+html.mv2-desk #mv2Hoy .mv2-slot-rooms { grid-column: 1 / -1; }
+html.mv2-desk #mv2Hoy .mv2-aulas-head {
+  grid-template-columns: auto minmax(0, 1fr) auto; gap: 16px;
+}
+html.mv2-desk #mv2Hoy .mv2-aulas-head b {
+  grid-column: 2; margin: 0; border-left: 1px solid var(--desk-line); padding-left: 16px;
+}
+html.mv2-desk #mv2Hoy .mv2-aulas-head .mv2-chev { grid-column: 3; grid-row: 1; font: 400 24px/1 system-ui; color: var(--text3); }
 html.mv2-desk #mv2Hoy .rd-embed-empty { margin: 0 0 0 40px; font-size: 13px; }
+html.mv2-desk #mv2Hoy .rd-daybar + .rd-embed-empty { margin: 6px 0 0; }
+@media (min-width: 1101px) {
+  /* Las dos columnas terminan juntas aunque cambie la lista de hábitos. */
+  html.mv2-desk #mv2Hoy .mv2-col {
+    align-self: stretch; display: flex; flex-direction: column;
+  }
+  html.mv2-desk #mv2Hoy :is(.mv2-slot-summary,.mv2-slot-habits,.mv2-slot-sport) {
+    display: grid; flex: 1 0 auto;
+  }
+  html.mv2-desk #mv2Hoy .mv2-summary { grid-template-rows: 1fr auto; }
+  html.mv2-desk #mv2Hoy :is(.hs-card,.bl-sport) { align-items: center; }
+}
 html.mv2-desk #mv2Hoy .hs-row { min-height: 42px; }
 html.mv2-desk #mv2Hoy .hs-name { font-size: 14px; }
 html.mv2-desk #mv2Hoy .bl-sport { gap: 12px; }

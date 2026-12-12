@@ -204,20 +204,24 @@ describe('quality wiring', () => {
     expect(sessionHome).toContain('#view-session .session-focus-card');
   });
 
-  it('ships one vector piano mark (icon and splash) and correctly sized app icons', () => {
+  it('shares the vector piano mark across the desktop splash, rail and PWA and correctly sized app icons', () => {
     const svg = fs.readFileSync(path.join(root, 'icon.svg'), 'utf8');
     const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
     const pngSize = filename => {
       const png = fs.readFileSync(path.join(root, filename));
       return { width: png.readUInt32BE(16), height: png.readUInt32BE(20) };
     };
-    // El piano de cola visto desde arriba: el mismo contorno en el icono y en la apertura.
-    const markPath = 'M150 380V132c0-38 30-62 68-62';
+    // La apertura de escritorio y la barra referencian el original, sin copiar trazos.
+    const markPath = 'M22 56V36a17 17 0 0 1 32-8';
+    const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
 
     expect(svg).toContain(markPath);
     expect(svg).not.toContain('<text');
     expect(svg).not.toContain('<image');
-    expect(html).toContain(markPath);
+    expect(html).toContain('<img class="splash-mark" src="icon.svg"');
+    expect(html).toContain('<img class="desktop-nav-mark" src="icon.svg"');
+    expect(manifest.icons.some(i => i.src === './icon.svg' && i.sizes === 'any')).toBe(true);
+    expect(html).toContain('<svg class="splash-piano"');
     expect(html).not.toContain('font-family="serif">♪');
     expect(pngSize('icon-192.png')).toEqual({ width: 192, height: 192 });
     expect(pngSize('icon-512.png')).toEqual({ width: 512, height: 512 });

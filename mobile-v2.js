@@ -242,7 +242,7 @@
       host.__mv2Html = '';
       host.__deskSlots = {};
       for (const [name, column] of Object.entries({
-        summary: 0, german: 0, journey: 0, rooms: 0, sleep: 1, habits: 1, sport: 1, links: 2
+        summary: 0, german: 0, journey: 0, sleep: 1, habits: 1, sport: 1, rooms: 2, links: 2
       })) {
         const slot = doc.createElement('div');
         slot.className = 'mv2-slot mv2-slot-' + name;
@@ -250,8 +250,9 @@
         host.__deskSlots[name] = slot;
       }
     }
-    for (const [name, slot] of Object.entries(host.__deskSlots)) {
-      const html = blocks[name] || '';
+    for (const [name, content] of Object.entries(blocks)) {
+      const slot = host.__deskSlots[name];
+      const html = content || '';
       if (slot.__markup === html) continue;
       const focus = slot.contains(doc.activeElement) ? doc.activeElement.closest('button') : null;
       const action = focus?.getAttribute('onclick');
@@ -264,6 +265,15 @@
         button?.focus({ preventScroll: true });
       }
     }
+  }
+
+  function roomCard() {
+    // Aulas es una pantalla propia (v461): aquí solo su resumen en vivo.
+    const roomsSummary = root.ReservationDashboard?.summary?.() || null;
+    const aulas = roomsSummary ? roomsSummary.title + (roomsSummary.detail ? ' · ' + roomsSummary.detail : '') : 'Reservas y monitor';
+    return '<section class="mv2-card mv2-aulas' + (roomsSummary ? ' is-' + roomsSummary.kind : '') + '">' +
+      '<button type="button" class="mv2-aulas-head" onclick="showView(\'aulas\')"><span class="mv2-lbl has-ico">' + icon('aulas') + 'Aulas</span><b>' + esc(aulas) + '</b><span class="mv2-chev" aria-hidden="true">›</span></button>' +
+      '<div class="aulas-screen rd-embed" id="mv2DayBar"></div></section>';
   }
 
   function renderHoy(summary) {
@@ -286,9 +296,6 @@
     }
     const done = summary?.done ?? t?.done ?? root._doneMinHoy?.() ?? root.getMinutosConcentradoHoy?.() ?? 0;
     const pct = Math.max(0, Math.min(100, Math.round(done / GOAL_MIN * 100)));
-    // Aulas es una pantalla propia (v461): aquí solo su resumen en vivo.
-    const roomsSummary = root.ReservationDashboard?.summary?.() || null;
-    const aulas = roomsSummary ? roomsSummary.title + (roomsSummary.detail ? ' · ' + roomsSummary.detail : '') : 'Reservas y monitor';
     const add = '<button type="button" class="mv2-add" onclick="MobileV2.openAdd()">＋ Añadir estudio o nota</button>';
     const actions = '<div class="mv2-summary-actions"><button type="button" class="mv2-link mv2-sessions" onclick="openSesionesDetalle(this)">Sesiones de hoy ›</button>' +
       (desktop ? add : '') +
@@ -300,9 +307,7 @@
       '<b>' + esc(sentence(done, t)) + '</b><span class="mv2-muted">' + esc(rewardLine(data)) + '</span>' +
       (desktop ? '</div>' + actions : actions + '</div>') + '</div>';
     const journey = root.StudyJourney?.hoyPromptHtml() || '';
-    const rooms = '<section class="mv2-card mv2-aulas' + (roomsSummary ? ' is-' + roomsSummary.kind : '') + '">' +
-      '<button type="button" class="mv2-aulas-head" onclick="showView(\'aulas\')"><span class="mv2-lbl has-ico">' + icon('aulas') + 'Aulas</span><b>' + esc(aulas) + '</b><span class="mv2-chev" aria-hidden="true">›</span></button>' +
-      '<div class="aulas-screen rd-embed" id="mv2DayBar"></div></section>';
+    const rooms = roomCard();
     const sleep = root.BodyLog?.sleepPromptHtml(data) || '';
     const german = root.GermanStudy?.hoyCardHtml?.() || '';
     const habits = root.HabitsSimple?.hoyCardHtml() || '';
@@ -368,7 +373,10 @@
   function closeSheet(id) {
     const el = doc.getElementById(id);
     el?.classList.remove('open');
-    if (el?.__opener?.isConnected) el.__opener.focus({ preventScroll: true });
+    if (el?.__opener) {
+      const opener = el.__opener.isConnected ? el.__opener : doc.querySelector('#mv2Hoy .mv2-add');
+      opener?.focus({ preventScroll: true });
+    }
     if (el) el.__opener = null;
   }
   function reveal(el) {
@@ -743,7 +751,12 @@
     root.addEventListener('reservation-dashboard:summary', () => {
       if (doc.body.getAttribute('data-view') !== 'session') return;
       if (!desk()) { renderHoy(); return; }
-      if (!roomFrame) roomFrame = root.requestAnimationFrame(() => { roomFrame = 0; renderHoy(); });
+      if (!roomFrame) roomFrame = root.requestAnimationFrame(() => {
+        roomFrame = 0;
+        const host = doc.getElementById('mv2Hoy');
+        if (host?.__deskSlots) paintDesk(host, { rooms: roomCard() });
+        else renderHoy();
+      });
     });
   }
   if (doc) install();
