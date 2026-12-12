@@ -289,6 +289,12 @@ html.dk-sheet-open, html.dk-sheet-open body { overflow: hidden; }
 .dk-listen-big { display: inline-flex; align-items: center; gap: 8px; font: inherit; font-weight: 700; font-size: 16px; color: #fff; background: var(--accent); border: 0; border-radius: 14px; min-height: 52px; padding: 10px 20px 10px 16px; cursor: pointer; touch-action: manipulation; }
 .dk-listen-big svg { width: 26px; height: 26px; }
 .dk-listen-big:active { transform: scale(.98); }
+.dk-listen-key { font: 11px/1 var(--mono, ui-monospace, monospace); font-weight: 500; opacity: .7; margin-left: 8px; padding: 3px 5px; border-radius: 5px; background: rgba(127,127,127,.18); }
+.dk-listen-big .dk-listen-key { background: rgba(255,255,255,.2); }
+@media (pointer: coarse) { .dk-listen-key { display: none; } }
+.dk-listen-accept { margin: -4px 0 0; }
+.dk-listen-accept .dk-accept { font: inherit; font-size: 13px; color: var(--text3); background: none; border: 0; padding: 4px 0; min-height: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.dk-listen-accept .dk-accept:hover { color: var(--text); }
 .dk-listen-de { margin: 0; font-family: var(--dk-serif); font-size: 21px; line-height: 1.4; color: var(--text); overflow-wrap: anywhere; }
 .dk-listen-form { display: grid; gap: 8px; }
 .dk-listen-form label { font-size: 14px; color: var(--text2); }

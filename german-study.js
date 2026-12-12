@@ -621,6 +621,10 @@
       el.addEventListener('focusin', e => { if (ls && (e.target.id === 'dkListenHeard' || e.target.id === 'dkListenAnswer')) ls.lastBox = e.target.id; });
       el.addEventListener('keydown', e => {
         if (e.key === 'Escape') { e.stopPropagation(); closeSheet(); return; }
+        // Volver a escuchar sin soltar la caja: Ctrl+Espacio (con Mayús, más despacio); fuera de las cajas, R.
+        if (ls && ls.item && !e.isComposing && ((e.ctrlKey && (e.code === 'Space' || e.key === ' ')) || ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && !e.altKey && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)))) {
+          e.preventDefault(); onListenClick(e.shiftKey ? 'listen-slow' : 'listen-play'); return;
+        }
         // Intro corrige (Mayús+Intro, salto de línea); con el teclado en pantalla, «Hecho» hace lo mismo.
         if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target.id === 'dkListenAnswer') { e.preventDefault(); checkListen(); }
         // Intro en el dictado pasa a la traducción (las dos se corrigen juntas).
@@ -719,7 +723,7 @@
     resumeIfPaused();
     keepListenDraft();
     ls.answer = ls.answer.trim(); ls.heard = ls.heard.trim();
-    ls.result = K.checkTranslation(ls.answer, ls.item.es);
+    ls.result = K.checkTranslation(ls.answer, ls.item.es, K.listenAlts(store().cards.find(c => c.id === ls.item.cardId), ls.item.de));
     ls.dict = K.checkDictation(ls.heard, ls.item.de);
     paintListen();
     const next = doc.querySelector('#dkSheetBody [data-dk="listen-next"].dk-primary, #dkSheetBody [data-dk="listen-again"].dk-primary');
@@ -750,8 +754,8 @@
     const q = card ? (card.kind === 'cloze' ? K.plainCloze(card.front, card.ord, true) : card.front) : '';
     const words = list => list.map(t => '<span class="' + (t.ok ? 'is-hit' : 'is-miss') + '">' + esc(t.w) + '</span>').join(' ');
     const play = '<div class="dk-listen-play">' +
-      '<button type="button" class="dk-listen-big" data-dk="listen-play" aria-label="Escuchar la frase">' + speakerIcon + '<span>Escuchar</span></button>' +
-      '<button type="button" data-dk="listen-slow">Más despacio</button>' +
+      '<button type="button" class="dk-listen-big" data-dk="listen-play" aria-label="Escuchar la frase" aria-keyshortcuts="Control+Space" title="Ctrl+Espacio">' + speakerIcon + '<span>Escuchar</span><kbd class="dk-listen-key">Ctrl+Espacio</kbd></button>' +
+      '<button type="button" data-dk="listen-slow" aria-keyshortcuts="Control+Shift+Space" title="Ctrl+Mayús+Espacio">Más despacio<kbd class="dk-listen-key">+ Mayús</kbd></button>' +
       (r ? '' : '<button type="button" data-dk="listen-show-de" aria-pressed="' + (ls.showDe ? 'true' : 'false') + '">' + (ls.showDe ? 'Ocultar el texto' : 'Ver en alemán') + '</button>') + '</div>';
     const de = ls.showDe || r ? '<p class="dk-listen-de" lang="de">' + esc(it.de) + '</p>' : '';
     if (!r) {
@@ -777,7 +781,8 @@
     body.innerHTML = play + de + dictHtml +
       '<div class="dk-listen-verdict ' + v[0] + '" role="status"><b>' + (dictHtml ? 'Lo que significa · ' : '') + v[1] + '</b><span>' + v[2] + '</span></div>' +
       (r.answer.length ? '<p class="dk-listen-line"><small>Tú</small><span>' + words(r.answer) + '</span></p>' : '') +
-      '<p class="dk-listen-line"><small>Traducción</small><span>' + words(r.reference) + '</span></p>' +
+      '<p class="dk-listen-line"><small>' + (r.alt ? 'Tu traducción guardada' : 'Traducción') + '</small><span>' + words(r.reference) + '</span></p>' +
+      (r.level !== 'ok' && r.answer.length && card ? '<p class="dk-listen-accept"><button type="button" class="dk-accept" data-dk="listen-accept">Mi traducción también vale</button></p>' : '') +
       (card ? '<p class="dk-listen-card"><span>' + esc(q) + '</span> · <b lang="de">' + esc(card.back) + '</b></p>' : '') +
       '<div class="dk-sheet-actions"><button type="button" data-dk="listen-again"' + (again ? ' class="dk-primary"' : '') + '>Otra vez más tarde</button><span class="dk-grow"></span>' +
         '<button type="button" data-dk="listen-next"' + (again ? '' : ' class="dk-primary"') + '>' + (again ? 'La tenía · siguiente' : 'Siguiente') + '</button></div>' +
@@ -790,8 +795,23 @@
     if (act === 'listen-show-de') { keepListenDraft(); ls.showDe = !ls.showDe; paintListen(); return true; }
     if (act === 'listen-skip') { ['dkListenAnswer', 'dkListenHeard'].forEach(id => { const el = $(id); if (el) el.value = ''; }); checkListen(); return true; }
     if (act === 'listen-next') { nextListen(); return true; }
+    if (act === 'listen-accept') { acceptListen(); return true; }
     if (act === 'listen-again') { ls.queue.splice(Math.min(LISTEN_AGAIN_GAP, ls.queue.length), 0, ls.item); nextListen(); return true; }
     return false;
+  }
+  // «Mi traducción también vale»: se guarda en la tarjeta (acceptEs, «alemán | español»)
+  // y la próxima vez esa frase la da por buena.
+  function acceptListen() {
+    const card = store().cards.find(c => c.id === ls.item.cardId);
+    if (!card || !ls.answer) return;
+    card.acceptEs = K.addListenAlt(card, ls.item.de, ls.answer);
+    card.updatedAt = Date.now();
+    invalidate(); touch(); flush();
+    ls.result = K.checkTranslation(ls.answer, ls.item.es, K.listenAlts(card, ls.item.de));
+    paintListen();
+    const next = doc.querySelector('#dkSheetBody [data-dk="listen-next"]');
+    if (next) next.focus();
+    toast('Guardada: esta traducción también vale');
   }
   function setListenScope(all) {
     if (!ls) return;
@@ -831,6 +851,7 @@
           '<label>Pista<input name="hint" class="dk-input" value="' + esc(card ? card.hint || '' : '') + '"></label></details>' +
         '<label class="dk-check"><input type="checkbox" name="typeIn"' + (K.isTypeCard(card || {}) ? ' checked' : '') + '> Escribir la respuesta (frase)</label>' +
         '<label>Otras respuestas válidas (una por línea)<textarea name="accept" rows="2" lang="de" placeholder="Ich habe heute keine Lust auszugehen.">' + esc(card ? card.accept || '' : '') + '</textarea></label>' +
+        '<label>Otras traducciones que valen al escuchar (una por línea: alemán | español)<textarea name="acceptEs" rows="2" lang="es" placeholder="Sie hat fünfzig Euro abgehoben. | Ha sacado 50 euros.">' + esc(card ? card.acceptEs || '' : '') + '</textarea></label>' +
         (card ? '' : '<label class="dk-check"><input type="checkbox" name="reverse"> Crear también la tarjeta al revés</label>') +
         '<div class="dk-sheet-actions">' +
           (card ? '<button type="button" data-dk="card-suspend" data-id="' + esc(card.id) + '">' + (card.suspended ? 'Reactivar' : 'Suspender') + '</button>' +
@@ -857,7 +878,7 @@
       else if (known.deletedAt) { delete known.deletedAt; known.updatedAt = now; }
     }
     const extra = String(data.get('extra') || '').trim(), hint = String(data.get('hint') || '').trim();
-    const optional = { example: String(data.get('example') || '').trim(), exampleEs: String(data.get('exampleEs') || '').trim(), more: String(data.get('more') || '').trim(), note: String(data.get('note') || '').trim(), accept: String(data.get('accept') || '').trim() };
+    const optional = { example: String(data.get('example') || '').trim(), exampleEs: String(data.get('exampleEs') || '').trim(), more: String(data.get('more') || '').trim(), note: String(data.get('note') || '').trim(), accept: String(data.get('accept') || '').trim(), acceptEs: String(data.get('acceptEs') || '').trim() };
     const wantType = !!data.get('typeIn');
     if (existing) {
       Object.assign(existing, { front, back, deckId, updatedAt: now });

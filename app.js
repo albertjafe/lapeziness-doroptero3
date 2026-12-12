@@ -1,7 +1,7 @@
 // ─── DATA ───────────────────────────────────────────────────────────────────
 
 const DB_KEY = 'alberto_piano_v2';
-const APP_VERSION = '2026-12-12-aleman-escuchar-sin-lag-v560';
+const APP_VERSION = '2026-12-12-aleman-sinonimos-y-atajo-v561';
 // Auth & sync globals — declared with var to avoid TDZ errors
 var _authMode = 'login';
 var _sbClient = null;

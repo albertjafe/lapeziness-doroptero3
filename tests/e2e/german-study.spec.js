@@ -153,6 +153,13 @@ test('listen and translate: a random example plays, the typed Spanish is compare
   await expect.poll(() => page.evaluate(() => window.__spoken.at(-1).rate)).toBe(0.7);
   // Primero lo que se oye, en alemán: Intro pasa a la traducción.
   await expect(sheet.locator('#dkListenHeard')).toBeFocused();
+  // Ctrl+Espacio la repite sin salir de la caja (con Mayús, más despacio) y no escribe nada.
+  await page.keyboard.press('Control+Space');
+  await expect.poll(() => page.evaluate(() => [window.__spoken.length, window.__spoken.at(-1).rate])).toEqual([3, 0.95]);
+  await page.keyboard.press('Control+Shift+Space');
+  await expect.poll(() => page.evaluate(() => window.__spoken.at(-1).rate)).toBe(0.7);
+  await expect(sheet.locator('#dkListenHeard')).toBeFocused();
+  await expect(sheet.locator('#dkListenHeard')).toHaveValue('');
   await sheet.locator('#dkListenHeard').fill('Das Eis schmilzt in die sonne');
   await sheet.locator('#dkListenHeard').press('Enter');
   await expect(sheet.locator('#dkListenAnswer')).toBeFocused();
@@ -167,6 +174,16 @@ test('listen and translate: a random example plays, the typed Spanish is compare
   await expect(sheet.locator('.dk-listen-de')).toHaveText('Das Eis schmilzt in der Sonne.');
   await expect(sheet.locator('.dk-listen-line').last()).toContainText('El hielo se derrite al sol.');
   await expect(sheet.locator('.dk-listen-card')).toContainText('schmelzen');
+  await expect(sheet.locator('[data-dk="listen-accept"]')).toHaveCount(0);
+  // Otra forma de decirlo: «Mi traducción también vale» la guarda en la tarjeta.
+  await sheet.locator('[data-dk="listen-next"]').click();
+  await sheet.locator('#dkListenAnswer').fill('el hielo se va con el calor del sol');
+  await sheet.locator('#dkListenAnswer').press('Enter');
+  await expect(sheet.locator('.dk-listen-verdict')).not.toContainText('Bien');
+  await sheet.locator('[data-dk="listen-accept"]').click();
+  await expect(sheet.locator('.dk-listen-verdict')).toContainText('Bien');
+  await expect(sheet.locator('.dk-listen-line').last()).toContainText('Tu traducción guardada');
+  expect(await page.evaluate(() => db.deutschCards.cards.find(c => c.back === 'schmelzen').acceptEs)).toBe('Das Eis schmilzt in der Sonne. | el hielo se va con el calor del sol');
   // «No lo sé» enseña la traducción y propone repetirla más tarde.
   await sheet.locator('[data-dk="listen-next"]').click();
   await sheet.locator('[data-dk="listen-skip"]').click();

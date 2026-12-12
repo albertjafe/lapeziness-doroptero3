@@ -283,6 +283,25 @@ describe('Deutsch listen: dictation (checkDictation)', () => {
     expect(C.checkTranslation('El curso empieza a las 9', 'El curso empieza a las nueve.').level).toBe('ok');
     expect(C.checkTranslation('tengo veinte años', 'Tengo 20 años.').level).toBe('ok');
   });
+  it('common Spanish synonyms count, conjugated or not (sacar = retirar)', () => {
+    expect(C.checkTranslation('Ha sacado 50 euros', 'Ha retirado cincuenta euros.').level).toBe('ok');
+    expect(C.checkTranslation('Empecé a las nueve', 'Comencé a las nueve.').level).toBe('ok');
+    expect(C.checkTranslation('Cogí el autobús', 'Tomé el autobús.').level).toBe('ok');
+    expect(C.checkTranslation('Es una casa preciosa', 'Es una casa bonita.').level).toBe('ok');
+    expect(C.checkTranslation('Lo comprendo', 'Lo entiendo.').level).toBe('ok');
+    // Una palabra que solo empieza igual no es sinónimo.
+    expect(C.checkTranslation('Compro tomates', 'Cojo el tren.').level).toBe('off');
+  });
+  it('«Mi traducción también vale»: a saved translation (acceptEs) is accepted for that sentence', () => {
+    const card = { acceptEs: C.addListenAlt({}, 'Ich bringe den Müll raus.', 'Saco la  basura') };
+    expect(card.acceptEs).toBe('Ich bringe den Müll raus. | Saco la basura');
+    expect(C.addListenAlt(card, 'Ich bringe den Müll raus.', 'Saco la basura')).toBe(card.acceptEs);
+    const alts = C.listenAlts(card, 'Ich bringe den Müll raus.');
+    expect(alts).toEqual(['Saco la basura']);
+    expect(C.listenAlts(card, 'Otra frase.')).toEqual([]);
+    expect(C.checkTranslation('Saco la basura', 'Tiro la basura.').level).not.toBe('ok');
+    expect(C.checkTranslation('saco la basura', 'Tiro la basura.', alts)).toMatchObject({ level: 'ok', alt: true });
+  });
   it('says what is missing or different', () => {
     const r = C.checkDictation('Ich gehe Bahnhof', ref);
     expect(r.level).toBe('off');

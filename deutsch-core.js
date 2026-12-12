@@ -454,9 +454,54 @@
     'veintiuno veintidos veintitres veinticuatro veinticinco veintiseis veintisiete veintiocho veintinueve treinta').split(' ').forEach((w, i) => { ES_NUM[w] = String(i); });
   ['cuarenta', 'cincuenta', 'sesenta', 'setenta', 'ochenta', 'noventa'].forEach((w, i) => { ES_NUM[w] = String(40 + 10 * i); });
   ES_NUM.cien = '100'; ES_NUM.mil = '1000';
+  // Sinónimos frecuentes que cambian de forma (verbos conjugados, adjetivos con
+  // género y número): se reconocen por la raíz y una terminación posible, así
+  // «ha sacado» = «ha retirado» y «preciosa» = «bonita». La primera raíz de cada
+  // grupo es la que se usa para comparar. Solo orienta: si falta alguno, «Mi
+  // traducción también vale» lo guarda en la tarjeta.
+  const ES_VERB_END = /^(ar|er|ir|o|as|a|amos|ais|an|es|e|emos|eis|en|imos|is|i|aste|asteis|aron|iste|io|isteis|ieron|aba|abas|abamos|abais|aban|ia|ias|iamos|iais|ian|ado|ada|ados|adas|ido|ida|idos|idas|ando|iendo|are|aras|ara|aremos|areis|aran|ere|eras|era|eremos|ereis|eran|ire|iras|ira|iremos|ireis|iran|aria|arias|ariamos|arian|eria|erias|eriamos|erian|iria|irias|iriamos|irian|ase|ases|aramos|asen|iera|ieras|ieramos|ieran|iese|iesen)(lo|la|los|las|le|les|me|te|se|nos)?$/;
+  const ES_NOUN_END = /^(|o|a|os|as|e|es|s|ito|ita|itos|itas|isimo|isima|isimos|isimas)$/;
+  const ES_SYN = [
+    ['v', 'retir', 'sac', 'saqu'],
+    ['v', 'empez', 'empiez', 'empec', 'comenz', 'comienz', 'comenc', 'inici'],
+    ['v', 'termin', 'acab', 'finaliz'],
+    ['v', 'cog', 'coj', 'tom'],
+    ['v', 'volv', 'vuelv', 'regres'],
+    ['v', 'consegu', 'consig', 'logr'],
+    ['v', 'recib', 'obten', 'obtien', 'obtuv'],
+    ['v', 'eleg', 'elig', 'elij', 'escog', 'escoj'],
+    ['v', 'arregl', 'repar'],
+    ['v', 'us', 'utiliz'],
+    ['v', 'envi', 'mand'],
+    ['v', 'entend', 'entiend', 'comprend'],
+    ['v', 'cerr', 'cierr'],
+    ['v', 'enfad', 'enoj'],
+    ['v', 'charl', 'convers'],
+    ['n', 'bonit', 'precios', 'lind', 'guap'],
+    ['n', 'rapid', 'veloz'],
+    ['n', 'genial', 'estupend', 'fantastic', 'guay'],
+    ['n', 'enfadad', 'enojad'],
+    ['n', 'alumn', 'estudiant'],
+    ['n', 'trabaj', 'emple'],
+    ['n', 'pis', 'apartament', 'departament'],
+    ['n', 'ordenador', 'computador'],
+    ['n', 'movil', 'celular'],
+    ['n', 'dificil', 'complicad'],
+    ['n', 'facil', 'sencill'],
+    ['n', 'content', 'feliz', 'felic', 'alegr'],
+  ];
+  const ES_SYN_LIST = [];
+  for (const [kind, canon, ...rest] of ES_SYN) for (const stem of [canon, ...rest]) ES_SYN_LIST.push({ stem, canon: '~' + canon, end: kind === 'v' ? ES_VERB_END : ES_NOUN_END });
+  ES_SYN_LIST.sort((a, b) => b.stem.length - a.stem.length);
+  const ES_WORD_SAME = { deprisa: 'rapido', rapidamente: 'rapido', temprano: 'pronto', despues: 'luego', todavia: 'aun', quizas: 'quiza', profe: 'profesor', maestro: 'profesor', maestra: 'profesora', plata: 'dinero' };
+  function synonym(n) {
+    if (ES_WORD_SAME[n]) return ES_WORD_SAME[n];
+    for (const s of ES_SYN_LIST) if (n.startsWith(s.stem) && s.end.test(n.slice(s.stem.length))) return s.canon;
+    return n;
+  }
   function normWord(w) {
     const n = String(w || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9ñ]+/g, '');
-    return ES_SAME[n] || ES_NUM[n] || n;
+    return ES_SAME[n] || ES_NUM[n] || synonym(n);
   }
   function editDistance(a, b, max) {
     if (Math.abs(a.length - b.length) > max) return max + 1;
@@ -488,7 +533,29 @@
     // Se enseña tal cual (con su puntuación); se compara sin ella.
     return String(text || '').split(/\s+/).filter(Boolean).map(w => ({ w, n: normWord(w) })).filter(t => t.n);
   }
-  function checkTranslation(answer, reference) {
+  // Con `alts` (otras traducciones que guardaste para esa frase) vale la que
+  // más se parezca; `alt` dice si fue una de las tuyas.
+  function checkTranslation(answer, reference, alts) {
+    let best = checkOne(answer, reference);
+    for (const a of alts || []) {
+      if (!String(a || '').trim()) continue;
+      const r = checkOne(answer, a);
+      if (r.score > best.score || (r.exact && !best.exact)) best = Object.assign(r, { alt: true });
+    }
+    return best;
+  }
+  // Las traducciones que guardaste para una frase: `acceptEs`, líneas «alemán | español».
+  function listenAlts(card, de) {
+    const key = String(de || '').trim().toLowerCase();
+    return parseExamples(card && card.acceptEs).filter(e => e.es && e.de.toLowerCase() === key).map(e => e.es);
+  }
+  function addListenAlt(card, de, es) {
+    const line = String(de || '').trim() + ' | ' + String(es || '').replace(/\s+/g, ' ').trim();
+    const list = String(card && card.acceptEs || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    if (!list.includes(line)) list.push(line);
+    return list.join('\n');
+  }
+  function checkOne(answer, reference) {
     const ans = tokens(answer), ref = tokens(reference);
     const content = list => { const c = list.filter(t => !ES_STOP.has(t.n)); return c.length ? c : list; };
     const used = new Set();
@@ -764,6 +831,6 @@
     fresh, answer, preview, formatInterval, buildStates, todayCounts, next,
     htmlToText, decodeEntities, clozeNumbers, clozeParts, plainCloze, hash, deckIdFor, textCardId,
     splitRows, parseText, parsePack, insert, exportText, parseExamples, examplesText, cardExtras,
-    listenPool, checkTranslation, checkDictation, isTypeCard, checkGerman, checkCard, backVariants, suggestGrade,
+    listenPool, checkTranslation, listenAlts, addListenAlt, checkDictation, isTypeCard, checkGerman, checkCard, backVariants, suggestGrade,
   };
 });
