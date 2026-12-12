@@ -253,6 +253,41 @@ test('sentence cards get a box to type the German; the check flags a noun withou
   expect(errors).toEqual([]);
 });
 
+test('optional mode: a discreet box on every card, strict with the gender, with a suggested grade he confirms', async ({ page }) => {
+  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  await prepare(page);
+  await pasteCards(page, 'la expresión - der Ausdruck\nel perro - der Hund\nla casa - das Haus', 'Vokabeln');
+  await page.locator('.dk-start').click();
+  await expect(page.locator('.dk-q')).toContainText('la expresión');
+  // Apagado por defecto: el modo normal de siempre.
+  await expect(page.locator('#dkType')).toHaveCount(0);
+  await page.locator('[data-dk="toggle-type"]').click();
+  expect(await page.evaluate(() => db.deutschCards.settings.typeAll)).toBe(1);
+  const box = page.locator('#dkType.is-word');
+  await expect(box).toBeFocused();
+  await page.keyboard.type('die Ausdruck');
+  await page.keyboard.press('Enter');
+  const check = page.locator('.dk-verify');
+  await expect(check).toContainText('Compara');
+  await expect(check).toContainText('Género: der Ausdruck (no die)');
+  // Sugerida, nunca aplicada sola: Intro la confirma.
+  await expect(page.locator('.dk-g1')).toHaveClass(/is-suggested/);
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.dk-q')).toContainText('el perro');
+  await page.keyboard.type('Der Hund.');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.dk-verify')).toContainText('Bien');
+  await expect(page.locator('.dk-g.is-suggested')).toHaveCount(1);
+  await page.keyboard.press('3');
+  // En blanco: solo mirar, sin comprobación ni sugerencia.
+  await expect(page.locator('.dk-q')).toContainText('la casa');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#dkAnswer')).toContainText('das Haus');
+  await expect(page.locator('.dk-verify')).toHaveCount(0);
+  await expect(page.locator('.dk-g.is-suggested')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test('«Estudiar un poco más» stays available in Alemán and Hoy after saying no at the end', async ({ page }) => {
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   await page.setViewportSize({ width: 1366, height: 860 });

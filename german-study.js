@@ -301,6 +301,7 @@
       '<header class="dk-rv-top">' +
         '<button type="button" class="dk-rv-icon" data-dk="close" aria-label="Cerrar el repaso">✕</button>' +
         '<div class="dk-rv-title"><b id="dkRvDeck"></b><span class="dk-counts" id="dkRvCounts" aria-label="Pendientes"></span></div>' +
+        '<button type="button" class="dk-rv-icon dk-rv-typemode" data-dk="toggle-type" id="dkRvType" aria-pressed="false" aria-label="Escribir la respuesta en todas las tarjetas" title="Escribir la respuesta (W)">Aa</button>' +
         '<button type="button" class="dk-rv-icon" data-dk="undo" id="dkRvUndo" aria-label="Deshacer la última respuesta" title="Deshacer (Z)" disabled>↶</button>' +
         '<button type="button" class="dk-rv-icon" data-dk="edit-current" aria-label="Editar esta tarjeta" title="Editar (E)">✎</button>' +
       '</header>' +
@@ -345,7 +346,7 @@
     const m = getModel();
     const r = countsFor(m, rv.deckIds, { shownNew: rv.shownNew, shownReview: rv.shownReview, skip: rv.last });
     rv.counts = r.counts; rv.nextLearnAt = r.nextLearnAt;
-    rv.card = r.card; rv.revealed = false; rv.shownAt = Date.now(); rv.typed = '';
+    rv.card = r.card; rv.revealed = false; rv.shownAt = Date.now(); rv.typed = ''; rv.firstKeyAt = 0;
     paintReview();
     if (rv.card && store().settings.autoSpeak === 'front') speak(cardTexts(rv.card, false).qText);
   }
@@ -364,6 +365,8 @@
     const stage = $('dkRvStage'), foot = $('dkRvFoot');
     $('dkRvCounts').innerHTML = countsHtml(rv.counts, rv.card, m);
     $('dkRvUndo').disabled = !rv.undo.length;
+    const tm = $('dkRvType');
+    if (tm) { tm.setAttribute('aria-pressed', typeAllOn() ? 'true' : 'false'); tm.classList.toggle('is-on', typeAllOn()); }
     const left = dueTotal(rv.counts);
     $('dkRvBar').style.width = (rv.done + left ? Math.round(rv.done / (rv.done + left) * 100) : 100) + '%';
     if (!rv.card) { paintDone(m, stage, foot); return; }
@@ -379,12 +382,18 @@
       ' <button type="button" class="dk-speak" data-dk="speak-ex" aria-label="Escuchar el ejemplo">' + speakerIcon + '</button></p>' : '';
     const extra = rv.revealed && !x.example && card.extra ? '<div class="dk-extra">' + multiline(card.extra) + '</div>' : '';
     const more = rv.revealed && x.sheet ? '<button type="button" class="dk-more-ex" data-dk="more-examples">' + (x.examples.length ? 'Más ejemplos' : 'Nota') + ' ›</button>' : '';
-    const typeCard = K.isTypeCard(card);
-    const typeBox = typeCard && !rv.revealed
+    const sentence = K.isTypeCard(card);
+    const typeCard = sentence || (typeAllOn() && card.kind !== 'cloze');
+    const typeBox = typeCard && !rv.revealed && !sentence
+      ? '<div class="dk-type-wrap is-word"><input id="dkType" class="dk-type is-word" type="text" lang="de" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="En alemán…" aria-label="Tu respuesta en alemán (opcional)" value="' + esc(rv.typed || '') + '">' +
+        '<small class="dk-type-help">Intro para comprobar · en blanco, solo mirar</small></div>'
+      : typeCard && !rv.revealed
       ? '<div class="dk-type-wrap"><textarea id="dkType" class="dk-type" lang="de" rows="2" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="Escribe la frase en alemán…" aria-label="Tu respuesta en alemán">' + esc(rv.typed || '') + '</textarea>' +
         '<small class="dk-type-help">Intro para comprobar · Mayús+Intro, otra línea</small></div>'
       : '';
-    const checked = typeCard && rv.revealed && rv.typed ? checkHtml(K.checkGerman(rv.typed, card.back, card.accept)) : '';
+    const res = typeCard && rv.revealed && rv.typed ? K.checkCard(rv.typed, card) : null;
+    const checked = res ? checkHtml(res) : '';
+    rv.suggest = res ? K.suggestGrade(res.level, rv.firstKeyAt ? rv.firstKeyAt - rv.shownAt : 0) : 0;
     const st0 = m.states.get(card.id);
     const knowIt = rv.revealed && (!st0 || st0.phase === 'new') ? '<button type="button" class="dk-know" data-dk="known-current">Ya la sé · no volver a enseñarla</button>' : '';
     stage.innerHTML =
@@ -396,14 +405,17 @@
         hint + typeBox + checked + back + example + extra + more + knowIt +
       '</article>';
     if (!rv.revealed) {
-      foot.innerHTML = typeCard
+      foot.innerHTML = sentence
         ? '<button type="button" class="dk-show" data-dk="reveal">Comprobar <kbd>Intro</kbd></button>'
+        : typeCard
+        ? '<button type="button" class="dk-show" data-dk="reveal">Comprobar o mostrar <kbd>Intro</kbd></button>'
         : '<button type="button" class="dk-show" data-dk="reveal">Mostrar respuesta <kbd>Espacio</kbd></button>';
       if (typeCard) focusTypeBox();
     } else {
       const p = K.preview(m.states.get(card.id), Date.now(), m.cfg);
       foot.innerHTML = '<div class="dk-grades" role="group" aria-label="¿Qué tal la recordabas?">' + K.GRADES.map((g, i) =>
-        '<button type="button" class="dk-g dk-g' + (i + 1) + '" data-dk="grade" data-g="' + (i + 1) + '"><span class="dk-g-ivl">' + K.formatInterval(p[g]) + '</span><b>' + GRADE_LABELS[i] + '</b><kbd>' + (i + 1) + '</kbd></button>').join('') + '</div>';
+        '<button type="button" class="dk-g dk-g' + (i + 1) + (rv.suggest === i + 1 ? ' is-suggested' : '') + '" data-dk="grade" data-g="' + (i + 1) + '"' + (rv.suggest === i + 1 ? ' title="Sugerida: Intro la confirma"' : '') + '><span class="dk-g-ivl">' + K.formatInterval(p[g]) + '</span><b>' + GRADE_LABELS[i] + '</b><kbd>' + (i + 1) + '</kbd>' +
+        (rv.suggest === i + 1 ? '<small class="dk-g-sug">sugerida</small>' : '') + '</button>').join('') + '</div>';
     }
   }
 
@@ -422,12 +434,27 @@
     if (!box) return;
     const fine = root.matchMedia ? root.matchMedia('(pointer: fine)').matches : true;
     if (fine) { try { box.focus({ preventScroll: true }); box.setSelectionRange(box.value.length, box.value.length); } catch (e) {} }
-    box.addEventListener('input', () => { if (rv) rv.typed = box.value; });
+    box.addEventListener('input', () => { if (rv) { rv.typed = box.value; if (!rv.firstKeyAt && box.value.trim()) rv.firstKeyAt = Date.now(); } });
     box.addEventListener('keydown', e => {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.stopPropagation(); reveal(); }
       else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); box.blur(); }
     });
   }
+  // Modo «escribir la respuesta»: caja discreta en todas las tarjetas.
+  // Opcional (settings.typeAll 1/0, apagado por defecto); el modo normal sigue.
+  function typeAllOn() { const v = store().settings.typeAll; return v === 1 || v === true; }
+  function setTypeAll(on) {
+    const s = store();
+    s.settings.typeAll = on ? 1 : 0;
+    s.settings.updatedAt = new Date().toISOString();
+    invalidate(); touch(); flush();
+  }
+  function toggleTypeAll() {
+    setTypeAll(!typeAllOn());
+    if (rv && rv.card && !rv.revealed) { const box = $('dkType'); if (box) rv.typed = box.value; paintReview(); }
+    toast(typeAllOn() ? 'Escribir la respuesta: activado' : 'Escribir la respuesta: desactivado');
+  }
+
   // «Mi respuesta también vale»: se guarda en la tarjeta (accept, una por línea).
   function acceptTyped() {
     if (!rv || !rv.card || !rv.typed) return;
@@ -519,7 +546,7 @@
     const card = m.all.find(c => c.id === step.review.c);
     const r = countsFor(m, rv.deckIds, { shownNew: rv.shownNew, shownReview: rv.shownReview });
     rv.counts = r.counts; rv.nextLearnAt = r.nextLearnAt;
-    rv.card = card || r.card; rv.revealed = false; rv.shownAt = Date.now(); rv.last = null; rv.typed = '';
+    rv.card = card || r.card; rv.revealed = false; rv.shownAt = Date.now(); rv.last = null; rv.typed = ''; rv.firstKeyAt = 0;
     paintReview();
     touch();
   }
@@ -532,6 +559,7 @@
     if (act === 'close') return closeReview();
     if (act === 'reveal') { if (e.target.closest('.dk-speak, .dk-hint, .dk-more-ex, .dk-know, .dk-del, .dk-type-wrap')) return; return reveal(); }
     if (act === 'accept-typed') { e.stopPropagation(); return acceptTyped(); }
+    if (act === 'toggle-type') return toggleTypeAll();
     if (act === 'delete-current') { e.stopPropagation(); if (rv.card) { deleteCard(rv.card.id); showNext(); } return; }
     if (act === 'known-current') { e.stopPropagation(); if (rv.card) { setKnown(rv.card.id, true); showNext(); } return; }
     if (act === 'grade') return grade(Number(b.dataset.g));
@@ -554,7 +582,8 @@
     if (e.ctrlKey) return;
     if (k === 'Escape') { e.preventDefault(); closeReview(); return; }
     if (!rv.card) { if (k === 'Enter' || k === ' ') { e.preventDefault(); closeReview(); } return; }
-    if (k === ' ' || k === 'Enter') { e.preventDefault(); if (!rv.revealed) reveal(); else grade(3); return; }
+    if (k === ' ' || k === 'Enter') { e.preventDefault(); if (!rv.revealed) reveal(); else grade(rv.suggest || 3); return; }
+    if ((k === 'w' || k === 'W') && !rv.revealed) { e.preventDefault(); toggleTypeAll(); return; }
     if (rv.revealed && /^[1-4]$/.test(k)) { e.preventDefault(); grade(Number(k)); return; }
     if (k === 'e' || k === 'E') { e.preventDefault(); openCardSheet(rv.card.id); return; }
     if ((k === 'm' || k === 'M') && rv.revealed && K.cardExtras(rv.card).sheet) { e.preventDefault(); openExamplesSheet(rv.card); return; }
@@ -1027,10 +1056,11 @@
         '<label>Repasos máximos al día<input class="dk-input" type="number" name="reviewsPerDay" min="0" max="9999" value="' + base.reviewsPerDay + '"></label>' +
         '<label>Leer en voz alta al mostrar<select name="autoSpeak">' +
           [['', 'No'], ['front', 'El anverso'], ['back', 'El reverso']].map(([v, l]) => '<option value="' + v + '"' + ((s.autoSpeak || '') === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></label>' +
+        '<label class="dk-check"><input type="checkbox" name="typeAll"' + (typeAllOn() ? ' checked' : '') + '> Escribir la respuesta en todas las tarjetas (opcional; corrige el género der/die/das)</label>' +
         (cfg.newPerDay !== base.newPerDay ? '<p class="dk-muted dk-small">Hoy: ' + cfg.newPerDay + ' nuevas (has pedido más).</p>' : '') +
         '<div class="dk-sheet-actions"><button type="button" data-dk="export-all">Exportar todo (.txt para Anki)</button><span class="dk-grow"></span><button type="submit" class="dk-primary">Guardar</button></div>' +
       '</form>' +
-      '<p class="dk-muted dk-small">Atajos en el ordenador: Espacio da la vuelta y marca «Bien», 1–4 valoran, Z deshace, E edita, R lee en voz alta, Esc cierra.</p>');
+      '<p class="dk-muted dk-small">Atajos en el ordenador: Espacio da la vuelta y marca «Bien» (o la sugerida si escribiste), 1–4 valoran, W activa o quita escribir la respuesta, Z deshace, E edita, R lee en voz alta, Esc cierra.</p>');
   }
 
   // Menú de un mazo
@@ -1117,6 +1147,7 @@
       for (const k of ['newPerDay', 'reviewsPerDay']) { const n = Math.round(Number(data.get(k))); if (Number.isFinite(n) && n >= 0) s.settings[k] = Math.min(9999, n); }
       const speakMode = String(data.get('autoSpeak') || '');
       if (speakMode) s.settings.autoSpeak = speakMode; else delete s.settings.autoSpeak;
+      s.settings.typeAll = data.get('typeAll') ? 1 : 0;
       s.settings.updatedAt = new Date().toISOString();
       invalidate(); touch(); flush(); closeSheet(); toast('Ajustes guardados'); return;
     }

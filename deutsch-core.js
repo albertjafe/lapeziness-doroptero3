@@ -570,21 +570,73 @@
     const cost = issues.case * 1 + issues.umlaut * 0.5 + issues.typo * 1 + issues.order * 2 + issues.extra * 2 + issues.missing * 2 + issues.comma * 0.5;
     return { answer: A, reference: R, missing, issues, cost };
   }
-  function checkGerman(answer, reference, accept) {
+  // Modo «escribir la respuesta» en cualquier tarjeta (vocabulario): tolerante
+  // con la puntuación y con la mayúscula de lo que va en minúscula, estricto
+  // con el género (der/die/das).
+  const DE_GENDER = new Set(['der', 'die', 'das']);
+  const DE_ART_ANY = new Set(['der', 'die', 'das', 'den', 'dem', 'des', 'ein', 'eine', 'einen', 'einem', 'einer', 'eines', 'kein', 'keine']);
+  // Respuestas válidas que se leen del reverso: «schauen / sehen» son dos,
+  // «der Zahn · die Zähne» vale con el singular, lo de entre paréntesis sobra.
+  function backVariants(back) {
+    const out = [];
+    const add = t => { t = String(t || '').replace(/\s+/g, ' ').trim(); if (t && !out.includes(t)) out.push(t); };
+    const full = String(back || '').replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!full) return [String(back || '').trim()];
+    add(full);
+    const head = full.split(/\s+·\s+|\s*;\s*/)[0];
+    add(head);
+    const parts = head.split(/\s+\/\s+/);
+    if (parts.length > 1) {
+      const first = parts[0].split(' ');
+      parts.forEach(p => {
+        add(p);
+        // «Fernsehen schauen / gucken»: la alternativa cambia la última palabra.
+        if (first.length > 1 && !/\s/.test(p.trim())) add(first.slice(0, -1).concat(p.trim()).join(' '));
+      });
+    }
+    return out;
+  }
+  function genderPass(ans, ref, res) {
+    if (!ref.length || !DE_GENDER.has(ref[0].low) || ref.length < 2) return;
+    const want = ref[0].low, got = ans[0] ? ans[0].low : '';
+    if (got === want) return;
+    if (got && DE_ART_ANY.has(got)) {
+      res.gender = { want: ref[0].c, got: ans[0].c, noun: ref[1].c };
+      if (res.answer[0].st === 'extra' && res.reference[0].st === 'missing') { res.answer[0].st = 'gender'; res.answer[0].ref = ref[0].c; res.reference[0].st = 'ok'; }
+    } else res.gender = { want: ref[0].c, got: '', noun: ref[1].c };
+  }
+  function scoreOne(ans, ref, word) {
+    const res = checkGermanOne(ans, ref);
+    if (!word) return res;
+    // Mayúscula donde va minúscula (p. ej. «Der» al empezar): no cuenta.
+    res.answer.forEach(x => { if (x.st === 'case' && x.ref && x.ref[0] === x.ref[0].toLowerCase()) x.st = 'ok'; x.comma = false; });
+    genderPass(ans, ref, res);
+    const count = st => res.answer.filter(x => x.st === st).length;
+    res.missing = res.reference.filter(x => x.st === 'missing').map(x => x.c);
+    if (res.gender && !res.gender.got) res.missing = res.missing.filter((w, k) => !(k === 0 && w.toLowerCase() === res.gender.want.toLowerCase()));
+    const is = res.issues = { case: count('case'), umlaut: count('umlaut'), typo: count('typo'), order: count('order'), extra: count('extra'), missing: res.missing.length, comma: 0, gender: res.gender ? 1 : 0 };
+    res.cost = is.case + is.umlaut * 0.5 + is.typo + is.order * 2 + is.extra * 2 + is.missing * 2 + is.gender * 3;
+    return res;
+  }
+  function checkGerman(answer, reference, accept, opts) {
+    const word = !!(opts && opts.word);
     const ans = deTokens(answer);
     if (!ans.length) return { level: 'empty', answer: [], reference: deTokens(reference).map(t => ({ w: t.w, st: 'missing' })), notes: [], issues: {} };
-    const refs = [reference].concat(String(accept || '').split('\n').map(x => x.trim()).filter(Boolean));
+    const refs = (Array.isArray(reference) ? reference : [reference]).concat(String(accept || '').split('\n').map(x => x.trim()).filter(Boolean));
     let best = null;
-    refs.forEach((r, k) => { const res = checkGermanOne(ans, deTokens(r)); res.alt = k > 0 ? r : ''; if (!best || res.cost < best.cost) best = res; });
+    refs.forEach((r, k) => { const res = scoreOne(ans, deTokens(r), word); res.alt = k > 0 && !(Array.isArray(reference) && k < reference.length) ? r : ''; if (!best || res.cost < best.cost) best = res; });
     const is = best.issues;
     const big = is.order + is.extra + is.missing;
-    best.level = !best.cost ? 'ok' : !big && !is.typo && is.case + is.umlaut + is.comma <= 2 ? 'close' : big <= 1 && best.cost <= 3 ? 'close' : 'off';
+    best.level = best.gender ? 'off' : !best.cost ? 'ok' : !big && !is.typo && is.case + is.umlaut + is.comma <= 2 ? 'close' : big <= 1 && best.cost <= 3 ? 'close' : 'off';
     const pick = st => best.answer.filter(x => x.st === st);
     const notes = [];
+    if (best.gender) notes.push(best.gender.got
+      ? 'Género: ' + best.gender.want + ' ' + best.gender.noun + ' (no ' + best.gender.got + ')'
+      : 'Falta el artículo: ' + best.gender.want + ' ' + best.gender.noun);
     const upper = w => !!w && w[0] !== w[0].toLowerCase();
     const caseWords = pick('case');
-    const starts = caseWords.filter(x => upper(x.ref) && x.at === 0);
-    const nouns = caseWords.filter(x => upper(x.ref) && x.at !== 0);
+    const starts = caseWords.filter(x => upper(x.ref) && x.at === 0 && !word);
+    const nouns = caseWords.filter(x => upper(x.ref) && (x.at !== 0 || word));
     const lowers = caseWords.filter(x => !upper(x.ref));
     if (nouns.length) notes.push('Sustantivo con mayúscula: ' + nouns.map(x => x.ref).join(', '));
     if (starts.length) notes.push('Mayúscula al empezar: ' + starts.map(x => x.ref).join(', '));
@@ -593,11 +645,27 @@
     if (commas.length) notes.push('Falta la coma tras: ' + commas.map(x => x.ref).join(', '));
     if (pick('umlaut').length) notes.push('Umlaut / ß: ' + pick('umlaut').map(x => x.ref).join(', '));
     if (pick('typo').length) notes.push('Errata: ' + pick('typo').map(x => x.ref).join(', '));
-    if (pick('order').length) notes.push('En otro sitio: ' + pick('order').map(x => x.ref).join(', ') + ' (mira dónde va el verbo)');
+    if (pick('order').length) notes.push('En otro sitio: ' + pick('order').map(x => x.ref).join(', ') + (word ? '' : ' (mira dónde va el verbo)'));
     if (best.missing.length) notes.push('Falta: ' + best.missing.join(' '));
     if (pick('extra').length) notes.push('Sobra o es distinto: ' + pick('extra').map(x => x.w).join(' '));
     best.notes = notes;
     return best;
+  }
+  // Comprueba lo escrito para una tarjeta: frase (v556) o palabra (modo escribir).
+  function checkCard(answer, card) {
+    card = card || {};
+    if (isTypeCard(card)) return checkGerman(answer, card.back, card.accept);
+    return checkGerman(answer, backVariants(card.back), card.accept, { word: true });
+  }
+  // Calificación que se sugiere (él la confirma): lo que tardó en empezar a
+  // escribir dice cuánto le costó recordarla. Nunca se aplica sola.
+  function suggestGrade(level, startMs) {
+    if (level === 'off') return 1;
+    if (level === 'close') return 2;
+    if (level !== 'ok') return 0;
+    const t = Number(startMs);
+    if (!Number.isFinite(t) || t <= 0) return 3;
+    return t <= 3000 ? 4 : t <= 9000 ? 3 : 2;
   }
 
   // Añade lo leído a db.deutschCards sin duplicar (ids estables).
@@ -650,6 +718,6 @@
     fresh, answer, preview, formatInterval, buildStates, todayCounts, next,
     htmlToText, decodeEntities, clozeNumbers, clozeParts, plainCloze, hash, deckIdFor, textCardId,
     splitRows, parseText, parsePack, insert, exportText, parseExamples, examplesText, cardExtras,
-    listenPool, checkTranslation, isTypeCard, checkGerman,
+    listenPool, checkTranslation, isTypeCard, checkGerman, checkCard, backVariants, suggestGrade,
   };
 });

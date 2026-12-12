@@ -93,7 +93,7 @@ html.dk-review-open, html.dk-review-open body { overflow: hidden; }
 .dk-review { position: fixed; inset: 0; z-index: 9000; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; background: var(--bg);
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); color: var(--text); overscroll-behavior: contain; }
 .dk-review[hidden] { display: none; }
-.dk-rv-top { display: grid; grid-template-columns: 48px minmax(0, 1fr) 48px 48px; align-items: center; gap: 4px; padding: 6px 10px 4px; width: 100%; max-width: 820px; margin: 0 auto; box-sizing: border-box; }
+.dk-rv-top { display: grid; grid-template-columns: 48px minmax(0, 1fr) 48px 48px 48px; align-items: center; gap: 4px; padding: 6px 10px 4px; width: 100%; max-width: 820px; margin: 0 auto; box-sizing: border-box; }
 .dk-rv-title { display: grid; justify-items: center; gap: 1px; min-width: 0; }
 .dk-rv-title b { font-size: 14px; font-weight: 650; color: var(--text2); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dk-rv-icon { display: grid; place-items: center; width: 44px; height: 44px; font: inherit; font-size: 20px; color: var(--text2); background: none; border: 0; border-radius: 50%; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
@@ -328,3 +328,16 @@ html.dk-sheet-open, html.dk-sheet-open body { overflow: hidden; }
 .dk-verify-notes { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.45; color: var(--text2); }
 .dk-review .dk-verify .dk-accept { justify-self: start; font: inherit; font-size: 13px; color: var(--text3); background: none; border: 0; padding: 4px 0; min-height: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .dk-review .dk-verify .dk-accept:hover { color: var(--text); }
+
+/* Modo «escribir la respuesta» en todas las tarjetas (opcional) */
+.dk-type-wrap.is-word { max-width: 360px; gap: 4px; }
+.dk-type.is-word { font-size: 19px; padding: 7px 12px; border: 1px solid transparent; border-bottom-color: var(--border); border-radius: 10px; background: transparent; text-align: center; }
+.dk-type.is-word:focus { border-color: var(--border); border-bottom-color: var(--accent); background: var(--bg); }
+.dk-type.is-word::placeholder { color: var(--text3); opacity: .7; }
+.dk-type-wrap.is-word .dk-type-help { text-align: center; opacity: .75; }
+.dk-w.is-gender { color: #c4453a; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; font-weight: 700; }
+.dk-g.is-suggested { outline: 2px solid var(--text); outline-offset: 2px; }
+.dk-g-sug { font-size: 11px; font-weight: 650; opacity: .9; line-height: 1; }
+.dk-review .dk-rv-typemode { font-size: 13px; font-weight: 700; letter-spacing: .02em; opacity: .55; }
+.dk-review .dk-rv-typemode.is-on { opacity: 1; color: var(--accent); }
+.dk-review .dk-type.is-word:focus, .dk-review .dk-type.is-word:focus-visible { outline: none; box-shadow: none; }

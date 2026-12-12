@@ -326,3 +326,38 @@ describe('Deutsch Anki .apkg import', () => {
     expect(() => A.parseCollection(zipSync({ 'hola.txt': new Uint8Array([1]) }), { unzipSync, zstd: decompress, SQL: {} })).toThrow(/colección/);
   });
 });
+
+describe('Deutsch type-every-card mode (checkCard)', () => {
+  const check = (a, back, extra = {}) => C.checkCard(a, Object.assign({ front: 'x', back }, extra));
+  it('is strict with the gender', () => {
+    const wrong = check('die Ausdruck', 'der Ausdruck');
+    expect(wrong.level).toBe('off');
+    expect(wrong.notes[0]).toBe('Género: der Ausdruck (no die)');
+    expect(wrong.answer[0].st).toBe('gender');
+    expect(check('Ausdruck', 'der Ausdruck').notes[0]).toBe('Falta el artículo: der Ausdruck');
+    expect(check('das Weltmeisterschaft', 'die WM / die Weltmeisterschaft').level).toBe('off');
+  });
+  it('is lenient with punctuation and capitals where lower case goes', () => {
+    expect(check('Der Ausdruck.', 'der Ausdruck').level).toBe('ok');
+    expect(check('Anmachen!', 'anmachen').level).toBe('ok');
+    expect(check('der ausdruck', 'der Ausdruck').notes).toEqual(['Sustantivo con mayúscula: Ausdruck']);
+  });
+  it('reads alternatives, the singular and parentheses from the back', () => {
+    expect(check('sehen', 'schauen / sehen').level).toBe('ok');
+    expect(check('Fernsehen gucken', 'Fernsehen schauen / gucken').level).toBe('ok');
+    expect(check('der Zahn', 'der Zahn · die Zähne').level).toBe('ok');
+    expect(check('anfangen', 'anfangen (fängt an)').level).toBe('ok');
+    expect(check('anschalten', 'anmachen', { accept: 'anschalten' }).level).toBe('ok');
+  });
+  it('sentence cards keep the v556 check', () => {
+    expect(check('Ich weiß dass du wenig Zeit hast.', 'Ich weiß, dass du wenig Zeit hast.').notes).toEqual(['Falta la coma tras: weiß']);
+  });
+  it('suggests a grade from the result and how long it took to start typing', () => {
+    expect(C.suggestGrade('off', 1000)).toBe(1);
+    expect(C.suggestGrade('close', 1000)).toBe(2);
+    expect(C.suggestGrade('ok', 2000)).toBe(4);
+    expect(C.suggestGrade('ok', 6000)).toBe(3);
+    expect(C.suggestGrade('ok', 15000)).toBe(2);
+    expect(C.suggestGrade('empty', 1000)).toBe(0);
+  });
+});
