@@ -268,16 +268,66 @@
     voice = list.find(v => /^de[-_]DE/i.test(v.lang) && /premium|enhanced|anna|helena|petra|markus/i.test(v.name)) || list.find(v => /^de[-_]DE/i.test(v.lang)) || list.find(v => /^de/i.test(v.lang)) || null;
     return voice;
   }
+  // Dic 2026: a veces la frase empezaba a oírse cuando la voz ya había dicho
+  // varias palabras. Dos causas, las dos con arreglo:
+  //  1) Auriculares Bluetooth (y algunas salidas HDMI/USB) se duermen sin
+  //     sonido y tardan unos cientos de ms en volver: la voz del sistema
+  //     arranca contra una salida dormida y su principio se pierde. Antes de
+  //     hablar se despierta la salida con el contexto de audio de la app y una
+  //     señal inaudible (-80 dB) que dura mientras habla, para que no se
+  //     vuelva a dormir en las pausas.
+  //  2) En Chrome, speak() justo después de cancel() puede recortar el
+  //     principio de la frase nueva: si había algo sonando, se espera un poco.
+  const SPEAK_WAKE_MS = 350;    // salida recién despertada
+  const SPEAK_CANCEL_MS = 120;  // tras cortar una frase en curso
+  let keepAlive = null;
+  let speakTimer = null;
+  function stopKeepAlive() {
+    if (!keepAlive) return;
+    const k = keepAlive; keepAlive = null;
+    clearTimeout(k.timer);
+    try { k.osc.stop(); } catch (e) {}
+    try { k.osc.disconnect(); k.gain.disconnect(); } catch (e) {}
+  }
+  // Devuelve cuántos ms conviene esperar antes de hablar.
+  function wakeOutput() {
+    let ac = null;
+    try { ac = typeof root.getAC === 'function' ? root.getAC() : null; } catch (e) { ac = null; }
+    if (!ac || ac.state === 'closed') return 0;
+    const wasRunning = ac.state === 'running';
+    if (!wasRunning) { try { ac.resume().catch(() => {}); } catch (e) {} }
+    stopKeepAlive();
+    try {
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.frequency.value = 220;
+      gain.gain.value = 0.0001; // inaudible, pero no es silencio digital
+      osc.connect(gain); gain.connect(ac.destination);
+      osc.start();
+      // Se apaga al terminar la frase; como mucho 30 s por si no llega «end».
+      keepAlive = { osc, gain, timer: setTimeout(stopKeepAlive, 30000) };
+    } catch (e) { keepAlive = null; }
+    // Contexto recién creado o despertado: la salida aún no está lista.
+    return wasRunning && ac.currentTime > 0.5 ? 0 : SPEAK_WAKE_MS;
+  }
   function speak(text, rate = 0.95) {
     const synth = root.speechSynthesis;
     if (!synth || !text) return;
     try {
+      const busy = synth.speaking || synth.pending;
       synth.cancel();
+      clearTimeout(speakTimer);
       const u = new root.SpeechSynthesisUtterance(String(text).replace(/\[…\]|\[[^\]]*\]/g, '…'));
       u.lang = 'de-DE'; u.rate = rate;
       const v = voice || pickVoice();
       if (v) u.voice = v;
-      synth.speak(u);
+      // Solo la frase que encendió la señal la apaga (la cortada también
+      // avisa con «end» y no debe apagar la de la frase nueva).
+      u.onend = u.onerror = () => { if (keepAlive && keepAlive.u === u) stopKeepAlive(); };
+      const wait = Math.max(wakeOutput(), busy ? SPEAK_CANCEL_MS : 0);
+      if (keepAlive) keepAlive.u = u;
+      const go = () => { speakTimer = null; try { synth.speak(u); } catch (e) { stopKeepAlive(); } };
+      if (wait > 0) speakTimer = setTimeout(go, wait); else go();
     } catch (e) {}
   }
   if (root.speechSynthesis) try { root.speechSynthesis.addEventListener('voiceschanged', pickVoice); } catch (e) {}
@@ -348,7 +398,7 @@
     const el = $('dkReview');
     if (el) el.hidden = true;
     doc.documentElement.classList.remove('dk-review-open');
-    try { root.speechSynthesis && root.speechSynthesis.cancel(); } catch (e) {}
+    try { clearTimeout(speakTimer); speakTimer = null; stopKeepAlive(); root.speechSynthesis && root.speechSynthesis.cancel(); } catch (e) {}
     const s = current();
     if (s && s.mode !== 'free') finishSession(); else flush();
     rv = null;
@@ -704,7 +754,7 @@
   }
   function endListen() {
     ls = null;
-    try { root.speechSynthesis && root.speechSynthesis.cancel(); } catch (e) {}
+    try { clearTimeout(speakTimer); speakTimer = null; stopKeepAlive(); root.speechSynthesis && root.speechSynthesis.cancel(); } catch (e) {}
     const s = current();
     if (s && s.mode === 'listen') finishSession(); else flush();
   }
@@ -1417,7 +1467,7 @@
     openGoalManager,
     refreshMoney: () => { if (!reviewOpen() && !sheetOpen()) paint(); },
     summary, hoyCardHtml,
-    _debug: { getModel, flush, isDirty: () => dirty, store },
+    _debug: { getModel, flush, isDirty: () => dirty, store, speak },
   };
   if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', init, { once: true }); else init();
 })(window);

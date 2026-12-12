@@ -22,6 +22,22 @@
     }
   }());
 </script>
+<script>
+  // Claro u oscuro antes de pintar nada (sin destello blanco en modo oscuro).
+  // Misma regla que refreshTheme(): «Automático» sigue al sistema.
+  (function earlyTheme() {
+    try {
+      var mode = localStorage.getItem('alberto_theme_mode');
+      if (localStorage.getItem('alberto_theme_mode_system_v1') !== '1' && mode !== 'dark') mode = 'auto';
+      var dark = mode === 'dark' || (mode !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      if (dark) {
+        document.documentElement.setAttribute('data-theme', 'marmol-night');
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', '#101114');
+      }
+    } catch (e) {}
+  }());
+</script>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/svg+xml" href="icon.svg">
 <link rel="alternate icon" type="image/png" href="icon-192.png">
@@ -1186,7 +1202,7 @@
         <div class="st-list" id="stAppearanceList">
           <div class="st-row st-row--stack theme-identity-card">
             <span class="st-ico" style="--c:#4f7fb8"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor"/></svg></span>
-            <span class="st-label"><b>Modo de color</b><small class="theme-mode-note">Tema Mármol. «Automático» usa el modo noche entre las 21:00 y las 7:00.</small></span>
+            <span class="st-label"><b>Modo de color</b><small class="theme-mode-note">Tema Mármol. «Automático» sigue al sistema: claro u oscuro según lo tengas en el ordenador o el iPad.</small></span>
             <div class="st-ctl st-seg theme-mode-control" role="radiogroup" aria-label="Modo de color">
               <button class="theme-option theme-mode-option" data-theme-mode="light" role="radio" aria-checked="false" onclick="setThemeMode('light')">Claro</button>
               <button class="theme-option theme-mode-option" data-theme-mode="auto" role="radio" aria-checked="false" onclick="setThemeMode('auto')">Automático</button>
