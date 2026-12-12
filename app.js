@@ -1,7 +1,7 @@
 // ─── DATA ───────────────────────────────────────────────────────────────────
 
 const DB_KEY = 'alberto_piano_v2';
-const APP_VERSION = '2026-12-12-aleman-sinonimos-y-atajo-v562';
+const APP_VERSION = '2026-12-12-escritorio-v563';
 // Auth & sync globals — declared with var to avoid TDZ errors
 var _authMode = 'login';
 var _sbClient = null;
@@ -20999,16 +20999,30 @@ function _installAuthSync(sb) {
 }
 
 async function initApp() {
-  // Hide splash after a guaranteed minimum display time: the drawing ends near
-  // 1.45 s and the gold sheen near 2.2 s; the exit (styles.css) takes ~1.25 s.
-  // It never blocks taps (pointer-events: none).
-  const _splashCalm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  setTimeout(function() {
-    const s = document.getElementById('splashScreen');
-    if (!s || s.classList.contains('gone')) return;
-    s.classList.add('fade-out');
-    setTimeout(function() { s.classList.add('gone'); }, _splashCalm ? 50 : 1300);
-  }, _splashCalm ? 700 : 2000);
+  const splash = document.getElementById('splashScreen');
+  const calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (splash && document.documentElement.classList.contains('desktop-launch')) {
+    // El tiempo de carga cuenta como parte de la bienvenida. Esperar al primer
+    // dibujo de Hoy, no a la red, las fuentes ni la sincronización.
+    const finish = () => splash.classList.add('gone');
+    const reveal = () => {
+      if (calm || document.hidden) { finish(); return; }
+      const elapsed = performance.now() - Number(splash.dataset.start || 0);
+      setTimeout(() => {
+        splash.addEventListener('transitionend', finish, { once: true });
+        splash.classList.add('fade-out');
+        setTimeout(finish, 200); // también si se interrumpe la transición
+      }, Math.max(0, 420 - elapsed));
+    };
+    document.addEventListener('DOMContentLoaded', () => requestAnimationFrame(reveal), { once: true });
+    setTimeout(finish, 1800); // una extensión lenta no tapa la interfaz
+  } else if (splash) {
+    // Conservar el tiempo del glissando táctil.
+    setTimeout(() => {
+      splash.classList.add('fade-out');
+      setTimeout(() => splash.classList.add('gone'), calm ? 50 : 1300);
+    }, calm ? 700 : 2000);
+  }
 
   // Load local data first so app is usable immediately
   db = loadData();
@@ -26429,7 +26443,7 @@ function renderSessionResumen(projection) {
     '</div>';
   };
   el.classList.toggle('is-live', live);
-  el.innerHTML = '<div class="session-focus-metrics">' +
+  const markup = '<div class="session-focus-metrics">' +
       '<div class="session-focus-metric">' +
         '<span>Llevas</span><strong>' + fmtMinutos(done) + '</strong>' +
       '</div>' +
@@ -26449,6 +26463,11 @@ function renderSessionResumen(projection) {
       (live ? '<span class="is-live" id="sessionConcentradoText"><i></i> ' + fmtMinutos(done) + ' en directo</span>' : '<span id="sessionConcentradoText">Hoy · ' + fmtMinutos(done) + '</span>') +
       '<small>' + modelLabel + '</small>' +
     '</div>';
+  if (el.__summaryMarkup !== markup) {
+    el.innerHTML = markup;
+    el.__summaryMarkup = markup;
+  }
+  return { done, projection: t };
 }
 
 function refreshConcentradoUI() {

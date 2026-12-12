@@ -233,7 +233,40 @@
     return '<button type="button" class="mv2-tile' + (ico ? ' has-ico' : '') + '" onclick="' + action + '">' + icon(ico) + '<b>' + label + '</b><small>' + sub + '</small></button>';
   }
 
-  function renderHoy() {
+  // En escritorio cada bloque tiene su propio punto de actualización. El reloj,
+  // por ejemplo, no debe desmontar la línea de reservas ni el botón con foco.
+  const dayFormat = new Intl.DateTimeFormat('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
+  function paintDesk(host, blocks) {
+    if (!host.__deskSlots) {
+      host.innerHTML = '<div class="mv2-col mv2-col-main"></div><div class="mv2-col mv2-col-side"></div>';
+      host.__mv2Html = '';
+      host.__deskSlots = {};
+      for (const [name, column] of Object.entries({
+        summary: 0, german: 0, journey: 0, rooms: 0, sleep: 1, habits: 1, sport: 1, links: 2
+      })) {
+        const slot = doc.createElement('div');
+        slot.className = 'mv2-slot mv2-slot-' + name;
+        (column === 2 ? host : host.children[column]).appendChild(slot);
+        host.__deskSlots[name] = slot;
+      }
+    }
+    for (const [name, slot] of Object.entries(host.__deskSlots)) {
+      const html = blocks[name] || '';
+      if (slot.__markup === html) continue;
+      const focus = slot.contains(doc.activeElement) ? doc.activeElement.closest('button') : null;
+      const action = focus?.getAttribute('onclick');
+      slot.innerHTML = html;
+      slot.__markup = html;
+      if (name === 'rooms') root.ReservationDashboard?.paintHoy?.();
+      if (name === 'summary') root.Olas?.refresh?.();
+      if (action) {
+        const button = [...slot.querySelectorAll('button')].find(b => b.getAttribute('onclick') === action);
+        button?.focus({ preventScroll: true });
+      }
+    }
+  }
+
+  function renderHoy(summary) {
     if (!doc) return;
     const view = doc.getElementById('view-session');
     if (!view) return;
@@ -244,49 +277,53 @@
       view.insertBefore(host, view.firstChild);
     }
     // Con «Clásico» no se calcula nada.
-    if (!hoyOn()) { host.innerHTML = ''; host.__mv2Html = ''; return; }
+    if (!hoyOn()) { host.innerHTML = ''; host.__mv2Html = ''; host.__deskSlots = null; return; }
     const data = database();
-    const done = typeof root._doneMinHoy === 'function' ? root._doneMinHoy() : (typeof root.getMinutosConcentradoHoy === 'function' ? root.getMinutosConcentradoHoy() : 0);
-    let t = null; try { t = typeof root._probTextHoy === 'function' ? root._probTextHoy() : null; } catch (e) {}
+    const desktop = desk();
+    let t = summary?.projection;
+    if (t === undefined) {
+      try { t = root._probTextHoy?.(); } catch (e) { t = null; }
+    }
+    const done = summary?.done ?? t?.done ?? root._doneMinHoy?.() ?? root.getMinutosConcentradoHoy?.() ?? 0;
     const pct = Math.max(0, Math.min(100, Math.round(done / GOAL_MIN * 100)));
     // Aulas es una pantalla propia (v461): aquí solo su resumen en vivo.
     const roomsSummary = root.ReservationDashboard?.summary?.() || null;
     const aulas = roomsSummary ? roomsSummary.title + (roomsSummary.detail ? ' · ' + roomsSummary.detail : '') : 'Reservas y monitor';
-    // Dos columnas en el iPad horizontal; en el teléfono `display: contents`.
-    const html = '<div class="mv2-col mv2-col-main">' +
-      '<div class="mv2-card mv2-summary"><div class="mv2-ring" style="--p:' + pct + '" role="img" aria-label="' + fmtMin(done) + ' de 4 horas"><span>' + fmtMin(done) + '<small>de 4 h</small></span></div>' +
-        '<div class="mv2-summary-copy"><b>' + esc(sentence(done, t)) + '</b><span class="mv2-muted">' + esc(rewardLine(data)) + '</span>' +
-        // El registro por horas de hoy (antes solo en la portada clásica del iPad)
-        // y, al lado, los toques de «Ola» y «Compulsión» (olas.js): siempre iguales, sin contador.
-        '<div class="mv2-summary-actions"><button type="button" class="mv2-link mv2-sessions" onclick="openSesionesDetalle(this)">Sesiones de hoy ›</button>' +
-        (root.Olas ? '<span class="mv2-ola-pair">' + root.Olas.hoyButtonHtml() + (root.Olas.compulsionButtonHtml ? root.Olas.compulsionButtonHtml() : '') + '</span>' : '') + '</div></div></div>' +
-      // Al volver de un hueco largo: ¿qué fue? (un toque; study-journey.js).
-      (root.StudyJourney ? root.StudyJourney.hoyPromptHtml() : '') +
-      // Justo debajo de las horas, tus reservas de hoy: solo la línea del día. Tocar una franja abre su editor aquí mismo.
-      '<section class="mv2-card mv2-aulas' + (roomsSummary ? ' is-' + roomsSummary.kind : '') + '">' +
-        '<button type="button" class="mv2-aulas-head" onclick="showView(\'aulas\')"><span class="mv2-lbl has-ico">' + icon('aulas') + 'Aulas</span><b>' + esc(aulas) + '</b><span class="mv2-chev" aria-hidden="true">›</span></button>' +
-        '<div class="aulas-screen rd-embed" id="mv2DayBar"></div></section>' +
-      // Tareas y «Para hoy» del Profesor retirados (nov 2026): las tareas van en el diario.
-      // Por la mañana, hasta contestar: ¿qué tal has dormido? (body-log.js; sin números en Hoy).
-      // Va tras Aulas: las reservas siguen justo debajo de las horas.
-      (root.BodyLog ? root.BodyLog.sleepPromptHtml(data) : '') +
-      // Alemán (29-11-2026): lo que toca hoy y «Repasar» a un toque, directo al repaso.
-      (root.GermanStudy && root.GermanStudy.hoyCardHtml ? root.GermanStudy.hoyCardHtml() : '') +
-      '</div><div class="mv2-col mv2-col-side">' +
-      // Hábitos sencillos (habits-simple.js): nombre y «Fallé hoy»; los días, en su página.
-      (root.HabitsSimple ? root.HabitsSimple.hoyCardHtml() : '') +
-      // Deporte: tipo y minutos en un toque (body-log.js).
-      (root.BodyLog ? root.BodyLog.sportCardHtml(data) : '') +
-      '<nav class="mv2-tiles" aria-label="Accesos">' +
-        // Calendario ya no está en la barra (nov 2026): su mapa de horas y olas, desde aquí.
-        tile('Calendario', 'Horas y olas del mes', "showView('calendario')", 'calendario') +
-        tile('Premios', 'Hucha y logros', 'openPremios()', 'premios') +
-        // Caprichos y regalos (caprichos.js): apuntar y el balance del mes, sin totales aquí.
-        (root.Caprichos ? tile('Caprichos', 'Apuntar y balance', 'Caprichos.open()', 'caprichos') : '') +
-        tile('Oportunidades', 'Concursos, festivales y becas', "showView('concursos')", 'oportunidades') +
-        tile('Historial', 'Estadísticas', "openSessionArchive('history')", 'historial') +
-      '</nav>' +
-      '<button type="button" class="mv2-add" onclick="MobileV2.openAdd()">＋ Añadir estudio o nota</button></div>';
+    const add = '<button type="button" class="mv2-add" onclick="MobileV2.openAdd()">＋ Añadir estudio o nota</button>';
+    const actions = '<div class="mv2-summary-actions"><button type="button" class="mv2-link mv2-sessions" onclick="openSesionesDetalle(this)">Sesiones de hoy ›</button>' +
+      (desktop ? add : '') +
+      (root.Olas ? '<span class="mv2-ola-pair">' + root.Olas.hoyButtonHtml() + (root.Olas.compulsionButtonHtml ? root.Olas.compulsionButtonHtml() : '') + '</span>' : '') + '</div>';
+    const time = desktop ? fmtDur(done) : fmtMin(done);
+    const progress = '<div class="mv2-card mv2-summary"><div class="mv2-ring" style="--p:' + pct + '" role="img" aria-label="' + time + ' de 4 horas"><span>' + time + '<small>de 4 h</small></span></div>' +
+      '<div class="mv2-summary-copy">' +
+      (desktop ? '<time class="mv2-date" datetime="' + dayKey() + '">' + dayFormat.format(new Date()) + '</time>' : '') +
+      '<b>' + esc(sentence(done, t)) + '</b><span class="mv2-muted">' + esc(rewardLine(data)) + '</span>' +
+      (desktop ? '</div>' + actions : actions + '</div>') + '</div>';
+    const journey = root.StudyJourney?.hoyPromptHtml() || '';
+    const rooms = '<section class="mv2-card mv2-aulas' + (roomsSummary ? ' is-' + roomsSummary.kind : '') + '">' +
+      '<button type="button" class="mv2-aulas-head" onclick="showView(\'aulas\')"><span class="mv2-lbl has-ico">' + icon('aulas') + 'Aulas</span><b>' + esc(aulas) + '</b><span class="mv2-chev" aria-hidden="true">›</span></button>' +
+      '<div class="aulas-screen rd-embed" id="mv2DayBar"></div></section>';
+    const sleep = root.BodyLog?.sleepPromptHtml(data) || '';
+    const german = root.GermanStudy?.hoyCardHtml?.() || '';
+    const habits = root.HabitsSimple?.hoyCardHtml() || '';
+    const sport = root.BodyLog?.sportCardHtml(data) || '';
+    const links = '<nav class="mv2-tiles" aria-label="Accesos">' +
+      tile('Calendario', 'Horas y olas del mes', "showView('calendario')", 'calendario') +
+      tile('Premios', 'Hucha y logros', 'openPremios()', 'premios') +
+      (root.Caprichos ? tile('Caprichos', 'Apuntar y balance', 'Caprichos.open()', 'caprichos') : '') +
+      tile('Oportunidades', desktop ? 'Concursos y becas' : 'Concursos, festivales y becas', "showView('concursos')", 'oportunidades') +
+      tile('Historial', 'Estadísticas', "openSessionArchive('history')", 'historial') +
+      '</nav>';
+
+    if (desktop) {
+      paintDesk(host, { summary: progress, german, journey, rooms, sleep, habits, sport,
+        links: '<h2 class="mv2-links-title">Accesos directos</h2>' + links });
+      return;
+    }
+    host.__deskSlots = null;
+    // En táctil se conserva el orden original y el mismo árbol para el gesto lateral.
+    const html = '<div class="mv2-col mv2-col-main">' + progress + journey + rooms + sleep + german +
+      '</div><div class="mv2-col mv2-col-side">' + habits + sport + links + add + '</div>';
     // Mismo contenido → no se toca el DOM (evita parpadeos, también a mitad del gesto lateral).
     if (host.__mv2Html !== html) {
       // Hoy se repinta a menudo (cada minuto): no perder lo que se está escribiendo.
@@ -308,13 +345,32 @@
     if (!el) {
       el = doc.createElement('div'); el.id = id; el.className = 'mv2-sheet-overlay';
       el.addEventListener('click', e => { if (e.target === el) closeSheet(id); });
+      el.addEventListener('keydown', e => {
+        if (!desk()) return;
+        if (e.key === 'Escape') { e.preventDefault(); closeSheet(id); }
+        if (e.key === 'Tab') {
+          const controls = el.querySelectorAll('button:not(:disabled), textarea');
+          const first = controls[0], last = controls[controls.length - 1];
+          if (e.shiftKey && doc.activeElement === first) { e.preventDefault(); last.focus(); }
+          else if (!e.shiftKey && doc.activeElement === last) { e.preventDefault(); first.focus(); }
+        }
+      });
       doc.body.appendChild(el);
     }
     el.innerHTML = '<div class="mv2-sheet" role="dialog" aria-modal="true" aria-label="' + esc(title) + '"><div class="mv2-grab" aria-hidden="true"></div><div class="mv2-sheet-head"><b>' + esc(title) + '</b><button type="button" class="mv2-sheet-close" onclick="MobileV2.closeSheet(\'' + id + '\')">Cerrar</button></div>' + inner + '</div>';
     el.classList.add('open');
+    if (desk()) {
+      el.__opener = doc.activeElement;
+      el.querySelector('.mv2-sheet-close').focus({ preventScroll: true });
+    }
     return el;
   }
-  function closeSheet(id) { doc.getElementById(id)?.classList.remove('open'); }
+  function closeSheet(id) {
+    const el = doc.getElementById(id);
+    el?.classList.remove('open');
+    if (el?.__opener?.isConnected) el.__opener.focus({ preventScroll: true });
+    if (el) el.__opener = null;
+  }
   function reveal(el) {
     if (!el) return;
     el.classList.add('mv2-open');
@@ -672,16 +728,23 @@
     const hook = () => {
       if (typeof root.renderSessionResumen !== 'function' || root.renderSessionResumen.__mv2) return;
       const original = root.renderSessionResumen;
-      const wrapped = function () { const r = original.apply(this, arguments); try { renderHoy(); } catch (e) {} return r; };
+      const wrapped = function () { const r = original.apply(this, arguments); try { renderHoy(r); } catch (e) {} return r; };
       wrapped.__mv2 = true;
       root.renderSessionResumen = wrapped;
     };
     const ready = () => { hook(); installSetting(); installCrono(); installCal(); renderHoy(); renderCal(); };
     if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', ready, { once: true }); else ready();
-    root.addEventListener('load', () => { ready(); setTimeout(renderHoy, 2500); }, { once: true });
-    root.addEventListener('reservation-dashboard:summary', () => { if (doc.body.getAttribute('data-view') === 'session') renderHoy(); });
-    // Las prioridades del Profesor se cargan tarde: repintar cuando estén.
-    let tries = 0; const wait = setInterval(() => { if (root.ProfessorHandoffResilience || ++tries > 60) { clearInterval(wait); renderHoy(); } }, 500);
+    // Los módulos de Hoy ya están cargados en DOMContentLoaded. En escritorio
+    // agrupar las notificaciones de Aulas que caen en el mismo fotograma.
+    let roomFrame = 0;
+    root.addEventListener('load', () => {
+      if (!desk()) { ready(); setTimeout(renderHoy, 2500); }
+    }, { once: true });
+    root.addEventListener('reservation-dashboard:summary', () => {
+      if (doc.body.getAttribute('data-view') !== 'session') return;
+      if (!desk()) { renderHoy(); return; }
+      if (!roomFrame) roomFrame = root.requestAnimationFrame(() => { roomFrame = 0; renderHoy(); });
+    });
   }
   if (doc) install();
 

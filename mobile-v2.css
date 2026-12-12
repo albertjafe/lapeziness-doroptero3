@@ -467,28 +467,147 @@ html.mv2-hoy .mv2-aulas.is-error .mv2-aulas-head b { color: var(--red, #b4564b);
 
 html:is(.mv2-tablet, .mv2-desk) .mv2-aulas-head b { font-size: 16.5px; }
 
-/* ── Escritorio (html.mv2-desk, dic 2026): solo la pestaña Hoy ──────
-   Las mismas piezas que el iPad, a dos columnas y con Alemán justo bajo
-   las horas. Pesa como dos ids para ganar a las capas de escritorio
-   (desktop-app.css), que siguen mandando en el resto de pantallas. */
+/* Hoy en escritorio. El resumen y la agenda siguen el orden del teclado.
+   Los dos :not ganan a las plantillas antiguas de desktop-app.css. */
 html.mv2-desk:not(#m):not(#m) body:is([data-view="session"], [data-swipe-preview="session"]) #view-session:is(.active, .view-swipe-neighbor):not(.session-weekly-mode):not(.session-history-mode) {
-  display: block !important; max-width: 1240px; margin-inline: auto; padding: 24px 32px 40px !important;
+  display: block !important;
+  max-width: 1280px;
+  margin-inline: auto;
+  padding: 22px var(--dk-pad, 22px) 32px !important;
 }
-html.mv2-desk:not(#m):not(#m) #view-session:not(.session-history-mode) :is(#sessionResumenCard, .desktop-today-side, .desktop-plan-heading, .ipad-today-only, .ipad-today-plan, .german-entry) { display: none !important; }
+html.mv2-desk:not(#m):not(#m) #view-session:not(.session-history-mode) :is(#sessionResumenCard, .desktop-today-side, .desktop-plan-heading, .ipad-today-only, .ipad-today-plan, .german-entry),
+html.mv2-desk:not(#m):not(#m) #view-session.session-weekly-mode #mv2Hoy { display: none !important; }
 html.mv2-desk:not(#m):not(#m) #view-session:not(.session-history-mode) #mv2Hoy {
-  display: grid !important; grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr); align-items: start; gap: 18px; margin: 0 0 18px;
+  --desk-line: var(--border2, var(--border));
+  --desk-blue: #326ba9;
+  --desk-gap: 16px;
+  display: grid !important;
+  grid-template-columns: minmax(0, 1.65fr) minmax(306px, 1fr);
+  align-items: start;
+  gap: var(--desk-gap);
+  margin: 0 0 var(--desk-gap);
+  font: 400 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  color: var(--text);
 }
-html.mv2-desk:not(#m):not(#m) .mv2-col-side { grid-template-columns: 1fr; }
-html.mv2-desk:not(#m):not(#m) .mv2-col-main > .dk-hoy { order: -1; }
-html.mv2-desk:not(#m):not(#m) .mv2-col-main > .mv2-summary { order: -2; }
-html.mv2-desk .mv2-tiles { grid-template-columns: 1fr 1fr; }
-html.mv2-desk :is(.mv2-tile, .mv2-add, .mv2-link, .mv2-ola, .mv2-compulsion, .dk-hoy-main, .dk-hoy-more button):hover { filter: brightness(.97); }
-html.mv2-desk .mv2-sheet-overlay { align-items: center; }
-html.mv2-desk .mv2-sheet { border-radius: 22px; }
-html.mv2-desk .mv2-grab { display: none; }
-@media (max-width: 1100px) {
-  html.mv2-desk:not(#m):not(#m) #view-session:not(.session-history-mode) #mv2Hoy { grid-template-columns: 1fr; }
-  html.mv2-desk:not(#m):not(#m) .mv2-col-side { grid-template-columns: 1fr 1fr; }
-  html.mv2-desk:not(#m):not(#m) .mv2-col-side :is(.mv2-tiles, .mv2-add) { grid-column: 1 / -1; }
+html.mv2-desk #mv2Hoy .mv2-col { grid-template-columns: minmax(0, 1fr); gap: var(--desk-gap); }
+html.mv2-desk #mv2Hoy .mv2-slot { min-width: 0; }
+html.mv2-desk #mv2Hoy .mv2-slot:empty { display: none; }
+html.mv2-desk #mv2Hoy :is(.mv2-card, .mv2-tile) {
+  min-width: 0;
+  border-radius: 14px;
+  border: 1px solid var(--desk-line);
+  box-shadow: 0 2px 4px rgba(20, 33, 54, .035);
+  padding: 16px 18px;
 }
+html.mv2-desk #mv2Hoy :is(.mv2-lbl, .dk-hoy-copy small, .mv2-links-title) {
+  font: 650 16px/1.3 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  letter-spacing: -.015em;
+  text-transform: none;
+  color: var(--text);
+}
+html.mv2-desk #mv2Hoy :is(.mv2-ico, .dk-hoy-ico) {
+  width: 30px; height: 30px; border-radius: 8px;
+}
+html.mv2-desk #mv2Hoy .mv2-ico svg { width: 19px; height: 19px; }
+html.mv2-desk #mv2Hoy .mv2-muted { margin: 0; color: var(--text2); font-size: 13px; }
+html.mv2-desk #mv2Hoy .mv2-muted:empty { display: none; }
+html.mv2-desk #mv2Hoy :is(.mv2-link, .mv2-add, .mv2-ola, .mv2-compulsion, .hs-today,
+    .bl-start, .bl-stop, .bl-choice, .dk-hoy-go, .dk-hoy-more button) {
+  font-size: 13px; font-weight: 600; line-height: 1.3;
+  min-height: 34px; padding: 6px 11px; border-radius: 8px;
+}
+html.mv2-desk #mv2Hoy .mv2-link { padding-inline: 3px; }
+html.mv2-desk #mv2Hoy button:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: -2px; }
 
+/* Tiempo neto, previsión y registro. La fila inferior puede partirse con zoom. */
+html.mv2-desk #mv2Hoy .mv2-summary {
+  display: grid; grid-template-columns: auto minmax(0,1fr);
+  align-items: center; gap: 16px 22px; padding: 20px 20px 14px;
+  background: linear-gradient(115deg, color-mix(in srgb, var(--accent) 8%, var(--bg2)), var(--bg2) 85%);
+}
+html.mv2-desk #mv2Hoy .mv2-ring {
+  width: 116px; height: 116px;
+  background: conic-gradient(var(--accent) calc(var(--p) * 1%), color-mix(in srgb, var(--accent) 15%, var(--bg2)) 0);
+}
+html.mv2-desk #mv2Hoy .mv2-ring span {
+  width: 100px; height: 100px; font-size: 18px; font-weight: 680; letter-spacing: -.04em;
+}
+html.mv2-desk #mv2Hoy .mv2-ring small { margin-top: 5px; font-size: 12px; letter-spacing: normal; }
+html.mv2-desk #mv2Hoy .mv2-summary-copy { gap: 6px; overflow-wrap: anywhere; }
+html.mv2-desk #mv2Hoy .mv2-date { font-size: 13px; font-weight: 600; color: var(--accent); }
+html.mv2-desk #mv2Hoy .mv2-date::first-letter { text-transform: uppercase; }
+html.mv2-desk #mv2Hoy .mv2-summary-copy b {
+  font-size: clamp(19px, 1.55vw, 23px); line-height: 1.25; letter-spacing: -.025em; font-weight: 650;
+}
+html.mv2-desk #mv2Hoy .mv2-summary-actions {
+  grid-column: 1 / -1; gap: 8px 14px; padding-top: 12px; border-top: 1px solid var(--desk-line);
+}
+html.mv2-desk #mv2Hoy .mv2-add { width: auto; }
+html.mv2-desk #mv2Hoy .mv2-ola-pair { gap: 7px; margin-left: auto; }
+html.mv2-desk #mv2Hoy .mv2-ola svg { width: 21px; height: 16px; }
+html.mv2-desk #mv2Hoy .mv2-ola { gap: 6px; }
+
+/* Alemán y reservas comparten alineación, cuerpo y jerarquía. */
+html.mv2-desk #mv2Hoy .dk-hoy { padding: 0; }
+html.mv2-desk #mv2Hoy .dk-hoy-main { padding: 16px 18px; gap: 10px; align-items: start; }
+html.mv2-desk #mv2Hoy .dk-hoy-ico { font: 600 18px/1 system-ui,sans-serif; background: #b66c20; }
+html.mv2-desk #mv2Hoy .dk-hoy-copy small { line-height: 30px; }
+html.mv2-desk #mv2Hoy :is(.dk-hoy-copy b,.mv2-aulas-head b) { font-size: 14px; font-weight: 550; }
+html.mv2-desk #mv2Hoy .dk-hoy-go { align-self: center; display: inline-flex; align-items: center; }
+html.mv2-desk #mv2Hoy :is(.has-due,.has-more) .dk-hoy-go { background: var(--desk-blue); }
+html.mv2-desk #mv2Hoy .dk-hoy-more { gap: 6px; padding: 0 18px 14px 58px; }
+html.mv2-desk #mv2Hoy .mv2-lbl.has-ico { gap: 10px; }
+html.mv2-desk #mv2Hoy .mv2-aulas-head b { padding-left: 40px; }
+html.mv2-desk #mv2Hoy .mv2-aulas-head .mv2-chev { font: 400 24px/1 system-ui; color: var(--text3); }
+html.mv2-desk #mv2Hoy .rd-embed-empty { margin: 0 0 0 40px; font-size: 13px; }
+html.mv2-desk #mv2Hoy .hs-row { min-height: 42px; }
+html.mv2-desk #mv2Hoy .hs-name { font-size: 14px; }
+html.mv2-desk #mv2Hoy .bl-sport { gap: 12px; }
+html.mv2-desk #mv2Hoy .bl-start { min-height: 38px; }
+
+/* Accesos en una banda completa, sin la última ficha huérfana. */
+html.mv2-desk #mv2Hoy .mv2-slot-links { grid-column: 1 / -1; }
+html.mv2-desk #mv2Hoy .mv2-links-title { margin: 4px 0 10px; }
+html.mv2-desk #mv2Hoy .mv2-tiles { grid-template-columns: repeat(auto-fit,minmax(158px,1fr)); gap: 10px; }
+html.mv2-desk #mv2Hoy .mv2-tile.has-ico { padding: 14px 12px; column-gap: 10px; row-gap: 1px; min-height: 74px; }
+html.mv2-desk #mv2Hoy .mv2-tile b { font-size: 14px; font-weight: 650; letter-spacing: -.015em; align-self: end; }
+html.mv2-desk #mv2Hoy .mv2-tile small { line-height: 1.35; align-self: start; }
+html.mv2-desk .mv2-sheet-overlay { align-items: center; }
+html.mv2-desk .mv2-sheet { border-radius: 16px; }
+html.mv2-desk .mv2-grab { display: none; }
+
+@media (max-width: 1100px) {
+  html.mv2-desk:not(#m):not(#m) #view-session:not(.session-history-mode) #mv2Hoy { grid-template-columns: minmax(0,1fr); --desk-gap: 12px; }
+  html.mv2-desk #mv2Hoy .mv2-col-side { grid-template-columns: repeat(auto-fit,minmax(min(275px,100%),1fr)); }
+  html.mv2-desk #mv2Hoy .mv2-slot-sleep { grid-column: 1 / -1; }
+}
+@media (max-width: 1199px) {
+  html.mv2-desk #mv2Hoy .mv2-tiles { grid-template-columns: repeat(auto-fit,minmax(116px,1fr)); }
+  html.mv2-desk #mv2Hoy .mv2-tile.has-ico { display: flex; flex-direction: column; align-items: flex-start; padding-inline: 9px; overflow-wrap: anywhere; }
+  html.mv2-desk #mv2Hoy .mv2-tile :is(b, small) { align-self: auto; }
+  html.mv2-desk #mv2Hoy .mv2-tile .mv2-ico { margin-bottom: 6px; }
+}
+@media (hover: hover) and (pointer: fine) {
+  html.mv2-desk #mv2Hoy :is(.mv2-tile, .mv2-add, .dk-hoy-main, .dk-hoy-more button, .bl-start, .mv2-link, .hs-today) {
+    transition: background-color 100ms ease-out, border-color 100ms ease-out;
+  }
+  html.mv2-desk #mv2Hoy :is(.mv2-tile, .mv2-add, .dk-hoy-main, .dk-hoy-more button, .bl-start, .mv2-link, .hs-today):hover {
+    background-color: color-mix(in srgb, var(--accent) 9%, var(--bg2)); border-color: var(--accent);
+  }
+  html.mv2-desk #mv2Hoy .mv2-aulas-head:hover .mv2-lbl { color: var(--accent); }
+}
+@media (min-width: 900px) and (hover: hover) and (pointer: fine) {
+  /* No recalcular un desenfoque de toda la pantalla al desplazarse. */
+  html.platform-windows body :is(.topbar,.nav.nav-bottom) {
+    -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+  }
+  html.platform-windows body .topbar { background: var(--bg) !important; }
+  html.platform-windows body .nav.nav-bottom { background: var(--bg2) !important; overflow-y: auto !important; }
+  html.platform-windows body .nav.nav-bottom .desktop-nav-mark { flex: 0 0 auto; background: none; box-shadow: none; }
+  html.platform-windows body .desktop-study-cta { background: #326ba9; color: white; }
+  html.platform-windows body .desktop-study-cta:hover { background: #275b94; }
+  html.platform-windows body:not(.view-swipe-commit) .view.active { animation-duration: 110ms; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html.mv2-desk #mv2Hoy button { transition: none !important; }
+}
