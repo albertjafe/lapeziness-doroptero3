@@ -234,6 +234,11 @@ describe('Deutsch listen and translate', () => {
     expect(pool[0].id).toMatch(/^a#/);
   });
 
+  it('the card example enters too once it has a translation (exampleEs)', () => {
+    const pool = C.listenPool([{ id: 'a', example: 'Mach das Licht an.', exampleEs: 'Enciende la luz.', more: 'Mach das Licht an. | Repetida.\nIch mache das Radio an. | Enciendo la radio.' }]);
+    expect(pool.map(x => [x.de, x.es])).toEqual([['Mach das Licht an.', 'Enciende la luz.'], ['Ich mache das Radio an.', 'Enciendo la radio.']]);
+  });
+
   it('orients without grading: accents, case, typos, word stems and small synonyms do not matter', () => {
     const ref = 'El chocolate se ha derretido en el coche.';
     expect(C.checkTranslation('el chocolate se ha derretido en el coche', ref)).toMatchObject({ level: 'ok', exact: true });

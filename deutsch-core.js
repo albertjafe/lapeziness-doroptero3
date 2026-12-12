@@ -426,14 +426,15 @@
   }
 
   // ---------- Escuchar y traducir ----------
-  // Las frases con traducción guardada («alemán | español» en «Más ejemplos»).
-  // El ejemplo de la tarjeta no tiene traducción, así que no entra.
+  // Las frases con traducción guardada: las líneas «alemán | español» de «Más
+  // ejemplos» y el ejemplo de la tarjeta si tiene traducción (`exampleEs`).
   function listenPool(cards) {
     const out = [];
     for (const c of cards || []) {
       if (!c || c.deletedAt) continue;
       const seen = new Set();
-      for (const e of parseExamples(c.more)) {
+      const own = String(c.example || '').trim() && String(c.exampleEs || '').trim() ? [{ de: String(c.example).trim(), es: String(c.exampleEs).trim() }] : [];
+      for (const e of own.concat(parseExamples(c.more))) {
         if (!e.es || seen.has(e.de)) continue;
         seen.add(e.de);
         out.push({ id: c.id + '#' + hash(e.de), cardId: c.id, de: e.de, es: e.es });

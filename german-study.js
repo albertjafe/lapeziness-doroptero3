@@ -824,6 +824,7 @@
         '<label>' + (card && card.kind === 'cloze' ? 'Extra (opcional)' : 'Reverso') + '<textarea name="back" rows="2"' + (card && card.kind === 'cloze' ? '' : ' required') + '>' + esc(card ? card.back : '') + '</textarea></label>' +
         '<details class="dk-more"' + (card && (card.extra || card.hint || card.example || card.more || card.note) ? ' open' : '') + '><summary>Ejemplos, nota y pista</summary>' +
           '<label>Ejemplo (sale en la tarjeta al dar la vuelta)<input name="example" class="dk-input" lang="de" value="' + esc(card ? card.example || '' : '') + '"></label>' +
+          '<label>Traducción del ejemplo (para «Escuchar y traducir»)<input name="exampleEs" class="dk-input" lang="es" value="' + esc(card ? card.exampleEs || '' : '') + '"></label>' +
           '<label>Más ejemplos (uno por línea: alemán | español)<textarea name="more" rows="4" lang="de" placeholder="Ich gewöhne mich daran. | Me estoy acostumbrando.">' + esc(card ? card.more || '' : '') + '</textarea></label>' +
           '<label>Nota (caso, separable, registro…)<textarea name="note" rows="2">' + esc(card ? card.note || '' : '') + '</textarea></label>' +
           '<label>Otras notas<textarea name="extra" rows="2">' + esc(card ? card.extra || '' : '') + '</textarea></label>' +
@@ -856,7 +857,7 @@
       else if (known.deletedAt) { delete known.deletedAt; known.updatedAt = now; }
     }
     const extra = String(data.get('extra') || '').trim(), hint = String(data.get('hint') || '').trim();
-    const optional = { example: String(data.get('example') || '').trim(), more: String(data.get('more') || '').trim(), note: String(data.get('note') || '').trim(), accept: String(data.get('accept') || '').trim() };
+    const optional = { example: String(data.get('example') || '').trim(), exampleEs: String(data.get('exampleEs') || '').trim(), more: String(data.get('more') || '').trim(), note: String(data.get('note') || '').trim(), accept: String(data.get('accept') || '').trim() };
     const wantType = !!data.get('typeIn');
     if (existing) {
       Object.assign(existing, { front, back, deckId, updatedAt: now });
