@@ -22513,3 +22513,6 @@ body.crono-timer-mode:not(.crono-until-mode) #cronoIdleDisplayWrap {
 }
 .crono-extend-btn[hidden] { display: none; }
 .crono-extend-btn:active { transform: scale(.94); background: color-mix(in srgb, var(--crono-color, var(--accent)) 22%, transparent); }
+
+/* Modo oscuro: barras de desplazamiento y controles nativos oscuros (Windows). */
+:root[data-theme="marmol-night"] { color-scheme: dark; }

@@ -1,7 +1,7 @@
 // ─── DATA ───────────────────────────────────────────────────────────────────
 
 const DB_KEY = 'alberto_piano_v2';
-const APP_VERSION = '2026-12-12-aleman-escuchar-sin-lag-v560';
+const APP_VERSION = '2026-12-12-tema-sistema-sonido-salida-v561';
 // Auth & sync globals — declared with var to avoid TDZ errors
 var _authMode = 'login';
 var _sbClient = null;
@@ -18797,22 +18797,36 @@ function applyThemeColor(theme) {
   meta.setAttribute('content', col);
 }
 
-// ¿Es horario de noche? (de 21:00 a 7:00)
-function _isNightHour() {
-  const h = new Date().getHours();
-  return h >= 21 || h < 7;
+// ¿El sistema está en modo oscuro? «Automático» sigue al sistema (Windows,
+// macOS, iPadOS), también cuando cambia con la app abierta (listener abajo).
+const _darkSchemeQuery = (typeof window !== 'undefined' && window.matchMedia)
+  ? window.matchMedia('(prefers-color-scheme: dark)')
+  : null;
+function _systemPrefersDark() {
+  return !!(_darkSchemeQuery && _darkSchemeQuery.matches);
+}
+
+// Modo guardado: 'auto' (por defecto), 'light' o 'dark'. Hasta dic 2026 el
+// valor por defecto era «Claro» y «Automático» iba por horas (21:00–7:00):
+// una sola vez, quien lo tenía así pasa a «Automático» (el sistema manda).
+const THEME_MODE_MIGRATION_KEY = 'alberto_theme_mode_system_v1';
+function _themeMode() {
+  let stored = localStorage.getItem('alberto_theme_mode');
+  if (localStorage.getItem(THEME_MODE_MIGRATION_KEY) !== '1') {
+    if (stored !== 'dark') stored = 'auto';
+    localStorage.setItem(THEME_MODE_MIGRATION_KEY, '1');
+    localStorage.setItem('alberto_theme_mode', stored);
+  }
+  return stored === 'dark' || stored === 'light' ? stored : 'auto';
 }
 
 // Aplica Mármol claro u oscuro. Ya no hay temas alternativos activables.
 function refreshTheme() {
-  const storedMode = localStorage.getItem('alberto_theme_mode');
-  const legacyAuto = localStorage.getItem('alberto_autonight') === '1';
-  const mode = storedMode === 'dark' || storedMode === 'auto' || storedMode === 'light'
-    ? storedMode
-    : (legacyAuto ? 'auto' : 'light');
-  const display = mode === 'dark' || (mode === 'auto' && _isNightHour()) ? THEME_NIGHT : THEME_DAY;
+  const mode = _themeMode();
+  const display = mode === 'dark' || (mode === 'auto' && _systemPrefersDark()) ? THEME_NIGHT : THEME_DAY;
   localStorage.setItem('alberto_theme_mode', mode);
   localStorage.setItem('alberto_theme', display);
+  const changed = document.documentElement.getAttribute('data-theme') !== display;
   document.documentElement.setAttribute('data-theme', display);
   applyThemeColor(display);
   document.querySelectorAll('.theme-mode-option').forEach(button => {
@@ -18820,7 +18834,7 @@ function refreshTheme() {
     button.classList.toggle('active', active);
     button.setAttribute('aria-checked', active ? 'true' : 'false');
   });
-  setTimeout(initEstadoSliders, 50); // re-fill tras cambio de color
+  if (changed) setTimeout(initEstadoSliders, 50); // re-fill tras cambio de color
 }
 
 function setThemeMode(mode) {
@@ -18852,10 +18866,14 @@ function loadTheme() {
     b.setAttribute('aria-checked', b.dataset.size === size ? 'true' : 'false');
   });
 
-  // Revisar el modo noche cada minuto y al volver a la app, para cambiar solo
-  // al cruzar las 21:00 / 7:00 sin recargar.
-  if (!window._autoNightTimer) {
-    window._autoNightTimer = setInterval(refreshTheme, 60 * 1000);
+  // «Automático»: cambiar en cuanto el sistema pasa a claro u oscuro, sin
+  // recargar (y, por si el aviso se pierde en segundo plano, al volver).
+  if (!window._themeSchemeWatch) {
+    window._themeSchemeWatch = true;
+    if (_darkSchemeQuery) {
+      if (_darkSchemeQuery.addEventListener) _darkSchemeQuery.addEventListener('change', refreshTheme);
+      else if (_darkSchemeQuery.addListener) _darkSchemeQuery.addListener(refreshTheme);
+    }
     document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshTheme(); });
     window.addEventListener('focus', refreshTheme);
   }
@@ -18885,8 +18903,13 @@ window._audioDiag = function() {
     failures: _acFailureCount,
     needsGestureReset: _acNeedsGestureReset,
     resetReason: _acResetReason,
+    outputTime: typeof _audioOutputTime === 'function' ? _audioOutputTime(_ac) : null,
+    outputLatency: _ac.outputLatency,
+    resets: _acResetLog.slice(),
   };
 };
+// Últimas recreaciones del contexto (hora y motivo), para diagnosticar.
+const _acResetLog = [];
 
 function _discardAudioContext(reason) {
   const old = _ac;
@@ -18894,7 +18917,13 @@ function _discardAudioContext(reason) {
   _acFailureCount = 0;
   _acLastCheckTime = 0;
   _acLastCheckAt = 0;
+  _acLastOutTime = -1;
+  _acOutSeen = false;
   _acResetReason = reason || '';
+  if (old) {
+    _acResetLog.push(new Date().toTimeString().slice(0, 8) + ' ' + (reason || '?'));
+    if (_acResetLog.length > 20) _acResetLog.shift();
+  }
   if (old && old.state !== 'closed') {
     try {
       const closing = old.close();
@@ -18926,6 +18955,12 @@ function getAC() {
           _acNeedsGestureReset = true;
           _acResetReason = 'interrupted';
         }
+      });
+      // Chrome avisa con 'error' cuando falla el dispositivo de salida.
+      created.addEventListener?.('error', () => {
+        if (_ac !== created) return;
+        _acNeedsGestureReset = true;
+        _acResetReason = 'device-error';
       });
     } catch(e) {
       _markAudioFailure('create-failed');
@@ -19183,30 +19218,73 @@ function _wakeAudioContext() {
 // medición a medición y, si no avanza, descartamos para forzar recreación.
 let _acLastCheckTime = 0;
 let _acLastCheckAt = 0;
+let _acLastOutTime = -1;
+let _acOutSeen = false; // solo se vigila la salida si este navegador la informa (> 0)
+// Segunda señal (dic 2026): el reloj del contexto puede seguir avanzando
+// aunque el sonido ya no llegue a ningún altavoz. Pasa en Windows cuando el
+// dispositivo de salida cambia o se duerme (auriculares Bluetooth que se
+// apagan o pasan a «manos libres», monitor HDMI, otro dispositivo
+// predeterminado): el contexto sigue «running» atado a una salida que ya no
+// existe y todos los botones quedan mudos hasta recargar. getOutputTimestamp()
+// dice hasta dónde ha llegado de verdad la salida: si no avanza, se recrea.
+function _audioOutputTime(ac) {
+  try {
+    const ts = ac.getOutputTimestamp && ac.getOutputTimestamp();
+    return ts && Number.isFinite(ts.contextTime) ? ts.contextTime : null;
+  } catch(e) { return null; }
+}
 function _ensureAudioContextAlive() {
   if (!_ac) return;
   if (_ac.state !== 'running') return;
   const now = Date.now();
   const ct = _ac.currentTime;
+  const out = _audioOutputTime(_ac);
   if (_acLastCheckAt && now - _acLastCheckAt > 400 && ct === _acLastCheckTime) {
     // No avanzó en >400ms estando supuestamente "running" → AC zombi.
     _discardAudioContext('stalled-clock');
     _acNeedsGestureReset = true;
     return;
   }
+  // La salida lleva más de 1,5 s sin avanzar (y el contexto tiene ya más de
+  // 2 s, para no confundir el arranque del dispositivo) → salida perdida.
+  if (_acLastCheckAt && now - _acLastCheckAt > 1500 && ct > 2 &&
+      _acOutSeen && out !== null && _acLastOutTime >= 0 && out <= _acLastOutTime) {
+    _discardAudioContext('stalled-output');
+    _acNeedsGestureReset = true;
+    return;
+  }
   _acLastCheckTime = ct;
   _acLastCheckAt = now;
+  _acLastOutTime = out === null ? -1 : out;
+  if (out > 0) _acOutSeen = true;
 }
+
+// iOS/iPadOS es donde un contexto vuelve de segundo plano «running» pero sin
+// salida; en Windows y Mac se reanuda bien y recrearlo en cada vuelta solo
+// abría otra salida (y en Bluetooth el primer clic se perdía mientras arranca).
+const _AUDIO_RESET_ON_BACKGROUND = typeof navigator !== 'undefined' && (
+  /iPad|iPhone|iPod/.test(navigator.userAgent || '') ||
+  (/Macintosh/.test(navigator.userAgent || '') && navigator.maxTouchPoints > 1));
 
 if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden' && _ac) {
+    if (document.visibilityState === 'hidden' && _ac && _AUDIO_RESET_ON_BACKGROUND) {
       // iOS puede devolver un contexto que dice "running" pero ya no está
       // conectado a la salida. El próximo gesto lo recrea de forma fiable.
       _acNeedsGestureReset = true;
       _acResetReason = 'backgrounded';
     } else if (document.visibilityState === 'visible') _wakeAudioContext();
   });
+  // Cambio de altavoces/auriculares (o se conectan/desconectan): el contexto
+  // queda atado a la salida anterior. El siguiente gesto abre uno nuevo en la
+  // salida actual.
+  try {
+    navigator.mediaDevices?.addEventListener?.('devicechange', () => {
+      if (!_ac) return;
+      _acNeedsGestureReset = true;
+      _acResetReason = 'device-change';
+    });
+  } catch(e) {}
   // window.focus también porque iOS no siempre dispara visibilitychange
   window.addEventListener('focus', _wakeAudioContext);
   // pageshow tras volver del bfcache (Safari): el AC viejo suele estar muerto.
@@ -19222,11 +19300,14 @@ if (typeof document !== 'undefined') {
   // el resume venga acompañado de un gesto reciente cada vez que el AC haya
   // pasado por suspended.
   const wakeOnGesture = () => {
+    _ensureAudioContextAlive();
     if (_acNeedsGestureReset) {
-      _discardAudioContext(_acResetReason || 'gesture-refresh');
+      // El vigilante ya lo descartó (o hay un aviso pendiente): uno nuevo y
+      // se limpia la marca, para no tirar también el recién creado en el
+      // siguiente toque.
+      if (_ac) _discardAudioContext(_acResetReason || 'gesture-refresh');
       _acNeedsGestureReset = false;
     }
-    _ensureAudioContextAlive();
     if (!_ac) getAC();
     else _wakeAudioContext();
   };
