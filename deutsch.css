@@ -346,7 +346,7 @@ html.dk-sheet-open, html.dk-sheet-open body { overflow: hidden; }
 .dk-type.is-word::placeholder { color: var(--text3); opacity: .7; }
 .dk-type-wrap.is-word .dk-type-help { text-align: center; opacity: .75; }
 .dk-w.is-gender { color: #c4453a; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; font-weight: 700; }
-.dk-g.is-suggested { outline: 2px solid var(--text); outline-offset: 2px; }
+.dk-g.is-picked { outline: 2px solid var(--text); outline-offset: 2px; }
 .dk-g-sug { font-size: 11px; font-weight: 650; opacity: .9; line-height: 1; }
 .dk-review .dk-rv-typemode { font-size: 13px; font-weight: 700; letter-spacing: .02em; opacity: .55; }
 .dk-review .dk-rv-typemode.is-on { opacity: 1; color: var(--accent); }

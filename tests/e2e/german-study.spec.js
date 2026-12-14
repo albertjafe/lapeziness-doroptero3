@@ -300,6 +300,7 @@ test('optional mode: a discreet box on every card, strict with the gender, with 
   await expect(check).toContainText('Género: der Ausdruck (no die)');
   // Sugerida, nunca aplicada sola: Intro la confirma.
   await expect(page.locator('.dk-g1')).toHaveClass(/is-suggested/);
+  await expect(page.locator('.dk-g1')).toHaveClass(/is-picked/);
   await page.keyboard.press('Enter');
   await expect(page.locator('.dk-q')).toContainText('el perro');
   await page.keyboard.type('Der Hund.');
@@ -313,6 +314,18 @@ test('optional mode: a discreet box on every card, strict with the gender, with 
   await expect(page.locator('#dkAnswer')).toContainText('das Haus');
   await expect(page.locator('.dk-verify')).toHaveCount(0);
   await expect(page.locator('.dk-g.is-suggested')).toHaveCount(0);
+  // Sin sugerencia, la elegida es Bien; ← → la mueven (sin pasarse de los extremos).
+  await expect(page.locator('.dk-g.is-picked')).toHaveCount(1);
+  await expect(page.locator('.dk-g3')).toHaveClass(/is-picked/);
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('.dk-g4')).toHaveClass(/is-picked/);
+  await expect(page.locator('.dk-g.is-picked')).toHaveCount(1);
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.locator('.dk-g1')).toHaveClass(/is-picked/);
   expect(errors).toEqual([]);
 });
 

@@ -417,7 +417,7 @@
     const m = getModel();
     const r = countsFor(m, rv.deckIds, { shownNew: rv.shownNew, shownReview: rv.shownReview, skip: rv.last });
     rv.counts = r.counts; rv.nextLearnAt = r.nextLearnAt;
-    rv.card = r.card; rv.revealed = false; rv.shownAt = Date.now(); rv.typed = ''; rv.firstKeyAt = 0;
+    rv.card = r.card; rv.revealed = false; rv.shownAt = Date.now(); rv.typed = ''; rv.firstKeyAt = 0; rv.pick = 0;
     paintReview();
     if (rv.card && store().settings.autoSpeak === 'front') speak(cardTexts(rv.card, false).qText);
   }
@@ -484,10 +484,24 @@
       if (typeCard) focusTypeBox();
     } else {
       const p = K.preview(m.states.get(card.id), Date.now(), m.cfg);
-      foot.innerHTML = '<div class="dk-grades" role="group" aria-label="¿Qué tal la recordabas?">' + K.GRADES.map((g, i) =>
-        '<button type="button" class="dk-g dk-g' + (i + 1) + (rv.suggest === i + 1 ? ' is-suggested' : '') + '" data-dk="grade" data-g="' + (i + 1) + '"' + (rv.suggest === i + 1 ? ' title="Sugerida: Intro la confirma"' : '') + '><span class="dk-g-ivl">' + K.formatInterval(p[g]) + '</span><b>' + GRADE_LABELS[i] + '</b><kbd>' + (i + 1) + '</kbd>' +
+      const pick = pickedGrade();
+      foot.innerHTML = '<div class="dk-grades" role="group" aria-label="¿Qué tal la recordabas? (← → para elegir, Espacio o Intro para confirmar)">' + K.GRADES.map((g, i) =>
+        '<button type="button" class="dk-g dk-g' + (i + 1) + (rv.suggest === i + 1 ? ' is-suggested' : '') + (pick === i + 1 ? ' is-picked' : '') + '" data-dk="grade" data-g="' + (i + 1) + '"' + (pick === i + 1 ? ' aria-current="true" title="Espacio o Intro la confirma"' : '') + '><span class="dk-g-ivl">' + K.formatInterval(p[g]) + '</span><b>' + GRADE_LABELS[i] + '</b><kbd>' + (i + 1) + '</kbd>' +
         (rv.suggest === i + 1 ? '<small class="dk-g-sug">sugerida</small>' : '') + '</button>').join('') + '</div>';
     }
+  }
+
+  // Calificación elegida: la sugerida (o Bien) hasta que se mueve con ← →.
+  function pickedGrade() { return rv.pick || rv.suggest || 3; }
+  function movePick(step) {
+    rv.pick = Math.max(1, Math.min(4, pickedGrade() + step));
+    const foot = $('dkRvFoot') || doc;
+    foot.querySelectorAll('.dk-g').forEach(b => {
+      const on = Number(b.dataset.g) === rv.pick;
+      b.classList.toggle('is-picked', on);
+      if (on) { b.setAttribute('aria-current', 'true'); b.title = 'Espacio o Intro la confirma'; }
+      else { b.removeAttribute('aria-current'); b.removeAttribute('title'); }
+    });
   }
 
   const CHECK_LABEL = { ok: 'Bien', close: 'Casi', off: 'Compara' };
@@ -576,7 +590,7 @@
     if (!rv || !rv.card || rv.revealed) return;
     const box = $('dkType');
     if (box) { rv.typed = box.value.trim(); box.blur(); }
-    rv.revealed = true;
+    rv.revealed = true; rv.pick = 0;
     paintReview();
     if (store().settings.autoSpeak === 'back') speak(cardTexts(rv.card, true).aText || cardTexts(rv.card, true).qText);
   }
@@ -617,7 +631,7 @@
     const card = m.all.find(c => c.id === step.review.c);
     const r = countsFor(m, rv.deckIds, { shownNew: rv.shownNew, shownReview: rv.shownReview });
     rv.counts = r.counts; rv.nextLearnAt = r.nextLearnAt;
-    rv.card = card || r.card; rv.revealed = false; rv.shownAt = Date.now(); rv.last = null; rv.typed = ''; rv.firstKeyAt = 0;
+    rv.card = card || r.card; rv.revealed = false; rv.shownAt = Date.now(); rv.last = null; rv.typed = ''; rv.firstKeyAt = 0; rv.pick = 0;
     paintReview();
     touch();
   }
@@ -653,7 +667,8 @@
     if (e.ctrlKey) return;
     if (k === 'Escape') { e.preventDefault(); closeReview(); return; }
     if (!rv.card) { if (k === 'Enter' || k === ' ') { e.preventDefault(); closeReview(); } return; }
-    if (k === ' ' || k === 'Enter') { e.preventDefault(); if (!rv.revealed) reveal(); else grade(rv.suggest || 3); return; }
+    if (k === ' ' || k === 'Enter') { e.preventDefault(); if (!rv.revealed) reveal(); else grade(pickedGrade()); return; }
+    if (rv.revealed && (k === 'ArrowLeft' || k === 'ArrowRight')) { e.preventDefault(); movePick(k === 'ArrowLeft' ? -1 : 1); return; }
     if ((k === 'w' || k === 'W') && !rv.revealed) { e.preventDefault(); toggleTypeAll(); return; }
     if (rv.revealed && /^[1-4]$/.test(k)) { e.preventDefault(); grade(Number(k)); return; }
     if (k === 'e' || k === 'E') { e.preventDefault(); openCardSheet(rv.card.id); return; }
@@ -1057,7 +1072,7 @@
       invalidate(); touch(); flush();
       if (reviewOpen() && !sheetOpen() && rv) {
         rv.card = getModel().all.find(c => c.id === id) || null;
-        rv.revealed = false; rv.shownAt = Date.now();
+        rv.revealed = false; rv.shownAt = Date.now(); rv.pick = 0;
         paintReview();
         return 'keep';
       }
