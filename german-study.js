@@ -109,14 +109,20 @@
   // ---------- Guardado tranquilo ----------
   let dirty = false, flushTimer = null;
   let ls = null; // hoja «Escuchar y traducir» abierta (ver más abajo)
-  let listenTypedAt = 0;
+  let listenTypedAt = 0, reviewTypedAt = 0;
   // Mientras escribes en «Escuchar y traducir», ni el guardado del documento
   // entero (~6 MB) ni la sincronización con la nube compiten con la tecla
   // siguiente (como hace el Diario): esperan a 15 s sin escribir.
+  // Lo mismo al escribir en la caja del repaso (#dkType: frases y modo
+  // «escribir la respuesta»): la sincronización cada 30 s guardaba antes el
+  // alemán pendiente (el documento entero) y descargaba y fusionaba la nube
+  // en medio de la frase, y eso eran los tirones al teclear.
   function typingDelay() {
     const a = doc.activeElement;
-    if (!ls || doc.hidden || !a || (a.id !== 'dkListenHeard' && a.id !== 'dkListenAnswer')) return 0;
-    return Math.max(0, 15000 - (Date.now() - listenTypedAt));
+    if (doc.hidden || !a) return 0;
+    if (ls && (a.id === 'dkListenHeard' || a.id === 'dkListenAnswer')) return Math.max(0, 15000 - (Date.now() - listenTypedAt));
+    if (a.id === 'dkType' && reviewOpen()) return Math.max(0, 15000 - (Date.now() - reviewTypedAt));
+    return 0;
   }
   function touch() {
     dirty = true;
@@ -133,7 +139,8 @@
     // No en medio de un toque: espera a que la tarjeta esté pintada y leyéndose.
     // Escuchando, las pausas para oír la frase son largas: espera 20 s quieto.
     const calm = ls ? 20000 : 1500;
-    if (Date.now() - lastInteraction < calm) { flushTimer = setTimeout(idleFlush, calm); return; }
+    const wait = Math.max(calm - (Date.now() - lastInteraction), typingDelay());
+    if (wait > 0) { flushTimer = setTimeout(idleFlush, Math.max(wait, 200)); return; }
     flush();
   }
   function flush() {
@@ -498,7 +505,7 @@
     if (!box) return;
     const fine = root.matchMedia ? root.matchMedia('(pointer: fine)').matches : true;
     if (fine) { try { box.focus({ preventScroll: true }); box.setSelectionRange(box.value.length, box.value.length); } catch (e) {} }
-    box.addEventListener('input', () => { if (rv) { rv.typed = box.value; if (!rv.firstKeyAt && box.value.trim()) rv.firstKeyAt = Date.now(); } });
+    box.addEventListener('input', () => { reviewTypedAt = Date.now(); if (rv) { rv.typed = box.value; if (!rv.firstKeyAt && box.value.trim()) rv.firstKeyAt = Date.now(); } });
     box.addEventListener('keydown', e => {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.stopPropagation(); reveal(); }
       else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); box.blur(); }

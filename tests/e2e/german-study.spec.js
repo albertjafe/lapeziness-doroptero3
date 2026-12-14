@@ -536,6 +536,29 @@ test.describe('Deutsch installed PWA', () => {
   });
 });
 
+test('review: typing a sentence is not interrupted by the cloud sync saving the whole document', async ({ page }) => {
+  // La sincronización (cada 30 s) guardaba antes el alemán pendiente, el
+  // documento entero, en medio de la frase: tirones al escribir.
+  await page.clock.install();
+  await prepare(page);
+  await pasteCards(page, 'Voy a casa. - Ich gehe nach Hause.', 'Satzbau');
+  await page.clock.runFor(2000);
+  await page.locator('.dk-start').click();
+  const box = page.locator('#dkType');
+  await expect(box).toBeFocused();
+  await page.clock.runFor(3000);
+  await page.evaluate(() => { window.__saves = 0; const orig = window.saveData; window.saveData = function() { window.__saves++; return orig.apply(this, arguments); }; });
+  for (let i = 0; i < 4; i++) { await box.press('a'); await page.clock.runFor(5000); await page.evaluate(() => flushSaveDataSoon()); }
+  expect(await page.evaluate(() => window.__saves)).toBe(0);
+  expect(await page.evaluate(() => GermanStudy.typingDelay())).toBeGreaterThan(0);
+  // Al comprobar (Intro) la caja suelta el foco y ya se puede guardar.
+  await box.press('Enter');
+  await expect(page.locator('.dk-verify')).toBeVisible();
+  expect(await page.evaluate(() => GermanStudy.typingDelay())).toBe(0);
+  await page.evaluate(() => flushSaveDataSoon());
+  expect(await page.evaluate(() => window.__saves)).toBeGreaterThan(0);
+});
+
 test('listening: typing is not interrupted by saving the whole document every 30 s', async ({ page }) => {
   // El documento real pesa ~6 MB y cada guardado congela ~0,5 s: mientras se
   // escribe en «Escuchar y traducir» no se guarda; al cerrar, sí.
