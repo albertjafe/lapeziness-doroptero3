@@ -594,3 +594,61 @@ test('listening: typing is not interrupted by saving the whole document every 30
   await page.locator('[data-dk="sheet-close"]').click();
   await expect.poll(() => page.evaluate(() => window.__saves)).toBeGreaterThan(0);
 });
+
+// 15-12-2026: mando tipo Xbox (Gamepad API). Se simula un mando «standard».
+test('gamepad: the D-pad moves the focus, A presses, and in the review A flips and confirms, ← → move the grade, B closes', async ({ page }) => {
+  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  await page.setViewportSize({ width: 1366, height: 860 });
+  await page.addInitScript(() => {
+    const pad = { id: 'Xbox test', index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
+    window.__pad = pad;
+    navigator.getGamepads = () => [pad];
+    Document.prototype.hasFocus = () => true;
+  });
+  await prepare(page);
+  await pasteCards(page, 'der Hund - el perro\ndie Katze - el gato');
+  const tap = async i => {
+    await page.evaluate(i => { window.__pad.buttons[i] = { pressed: true, value: 1 }; }, i);
+    await page.waitForTimeout(80);
+    await page.evaluate(i => { window.__pad.buttons[i] = { pressed: false, value: 0 }; }, i);
+    await page.waitForTimeout(80);
+  };
+  await page.evaluate(() => window.dispatchEvent(new Event('gamepadconnected')));
+  const A = 0, B = 1, DOWN = 13, LEFT = 14, RIGHT = 15, UP = 12;
+  // Sin foco, la cruceta lo pone en el primer botón; luego se mueve hasta «Repasar».
+  await page.evaluate(() => document.activeElement && document.activeElement.blur());
+  await page.locator('.dk-start').focus();
+  await expect(page.locator('.dk-start')).toBeFocused();
+  await tap(DOWN);
+  await expect(page.locator('.dk-start')).not.toBeFocused();
+  await expect(page.locator('html')).toHaveClass(/pad-on/);
+  await tap(UP);
+  await expect(page.locator('.dk-start')).toBeFocused();
+  await tap(A);
+  await expect(page.locator('#dkReview')).toBeVisible();
+  await expect(page.locator('.dk-q')).toContainText('der Hund');
+  // A da la vuelta; Bien recuadrada; → → Fácil… ← vuelve a Bien; A confirma.
+  await tap(A);
+  await expect(page.locator('.dk-a')).toContainText('el perro');
+  await expect(page.locator('.dk-g3')).toHaveClass(/is-picked/);
+  await tap(RIGHT);
+  await expect(page.locator('.dk-g4')).toHaveClass(/is-picked/);
+  await tap(LEFT);
+  await tap(LEFT);
+  await expect(page.locator('.dk-g2')).toHaveClass(/is-picked/);
+  await tap(A);
+  await expect(page.locator('.dk-q')).toContainText('die Katze');
+  expect(await page.evaluate(() => db.deutschCards.reviews.at(-1).g)).toBe(2);
+  // LB deshace.
+  await tap(4);
+  await expect(page.locator('.dk-q')).toContainText('der Hund');
+  // B cierra el repaso.
+  await tap(B);
+  await expect(page.locator('#dkReview')).toBeHidden();
+  // En una hoja, B la cierra.
+  await page.locator('#view-deutsch [data-dk="settings"]').click();
+  await expect(page.locator('#dkSheet')).toBeVisible();
+  await tap(B);
+  await expect(page.locator('#dkSheet')).toBeHidden();
+  expect(errors).toEqual([]);
+});

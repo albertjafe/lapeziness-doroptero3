@@ -676,6 +676,35 @@
     if (k === 'r' || k === 'R') { e.preventDefault(); speak(cardTexts(rv.card, rv.revealed).qText); }
   }
 
+  // Mando (gamepad.js): en el repaso, A da la vuelta y confirma la calificación
+  // recuadrada, ← → la mueven, B cierra, X vuelve a decir la tarjeta, Y abre
+  // «Más ejemplos», LB deshace. Devuelve true si se ocupó del botón; si no, el
+  // mando mueve el foco por la pantalla como siempre.
+  function padAction(btn) {
+    if (sheetOpen()) {
+      if (ls && ls.item && btn === 'x') { onListenClick('listen-play'); return true; }
+      return false;
+    }
+    if (!reviewOpen()) return false;
+    lastInteraction = Date.now();
+    if (btn === 'b') { closeReview(); return true; }
+    if (btn === 'lb') { undo(); return true; }
+    if (!rv.card) {
+      if (btn === 'a') {
+        const f = doc.activeElement, rvEl = $('dkReview');
+        if (f && f !== doc.body && rvEl && rvEl.contains(f)) return false; // el mando pulsa lo que tiene el foco
+        const b = doc.querySelector('#dkReview [data-dk="close"]'); if (b) b.click(); else closeReview(); return true;
+      }
+      return false;
+    }
+    if (btn === 'a') { if (!rv.revealed) reveal(); else grade(pickedGrade()); return true; }
+    if (btn === 'left' || btn === 'right') { if (rv.revealed) movePick(btn === 'left' ? -1 : 1); return true; }
+    if (btn === 'up' || btn === 'down') { if (btn === 'down' && !rv.revealed) reveal(); return true; }
+    if (btn === 'x') { speak(cardTexts(rv.card, rv.revealed).qText); return true; }
+    if (btn === 'y') { if (rv.revealed && K.cardExtras(rv.card).sheet) openExamplesSheet(rv.card); return true; }
+    return true;
+  }
+
   // ---------- Hojas (añadir, importar, buscar, estadísticas, ajustes) ----------
   const sheetOpen = () => { const el = $('dkSheet'); return !!(el && !el.hidden); };
   function openSheet(title, html, cls = '') {
@@ -1488,7 +1517,7 @@
     openImport: () => { root.showView('deutsch'); openImport(); },
     openGoalManager,
     refreshMoney: () => { if (!reviewOpen() && !sheetOpen()) paint(); },
-    summary, hoyCardHtml,
+    summary, hoyCardHtml, padAction,
     _debug: { getModel, flush, isDirty: () => dirty, store, speak },
   };
   if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', init, { once: true }); else init();
