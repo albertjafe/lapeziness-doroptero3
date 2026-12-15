@@ -418,3 +418,63 @@ describe('Deutsch type-every-card mode (checkCard)', () => {
     expect(C.suggestGrade('empty', 1000)).toBe(0);
   });
 });
+
+describe('Deutsch route for new cards (newRoute)', () => {
+  const decks = [
+    { id: 'g', name: 'Goethe A2 · Vocabulario' },
+    { id: 'b', name: 'Goethe B1 · Vocabulario' },
+    { id: 'c3', name: 'Clase 3 · Verbos con prefijo' },
+    { id: 'c4', name: 'Clase 4 · Personas' },
+  ];
+  const mk = (deckId, backs) => backs.map((back, i) => ({ id: deckId + ':' + i, deckId, front: 'x', back }));
+
+  it('recognises the kind of card from the German side', () => {
+    const t = back => C.cardType({ back });
+    expect(t('abholen')).toBe('separable');
+    expect(t('stattfinden')).toBe('separable');
+    expect(t('antworten')).toBe('verbo');
+    expect(t('beantworten')).toBe('verbo');
+    expect(t('der Anfang')).toBe('sustantivo');
+    expect(t('sich freuen auf')).toBe('verbo-prep');
+    expect(t('stolz sein auf')).toBe('verbo-prep');
+    expect(t('Wovor hast du Angst?')).toBe('frase');
+    expect(t('übrigens')).toBe('palabra');
+    expect(t('keine Ahnung haben')).toBe('expresion');
+  });
+
+  it('mixes decks, never two of a kind in a row and at most one separable every five', () => {
+    const cards = [
+      ...mk('g', ['abgeben', 'abholen', 'abschließen', 'anbieten', 'anfangen', 'ankommen', 'die Adresse', 'allein', 'das Angebot', 'ändern', 'der Anfang', 'die Angst', 'bald', 'die Bank', 'billig', 'bleiben']),
+      ...mk('c3', ['nachfragen', 'nachdenken', 'herstellen', 'beten', 'die Quelle', 'sich befinden', 'verlassen', 'schnell', 'der Tisch', 'umsonst', 'jedoch', 'die Ruhe']),
+      ...mk('c4', ['der Wohnort', 'unsichtbar', 'die Spende', 'Geld anlegen', 'das Aussehen', 'die Herkunft', 'ledig', 'faul']),
+    ];
+    const route = C.newRoute(cards, decks);
+    expect(route).toHaveLength(cards.length);
+    const types = route.map(C.cardType);
+    const firstTwenty = types.slice(0, 20);
+    for (let i = 1; i < firstTwenty.length; i++) expect(firstTwenty[i]).not.toBe(firstTwenty[i - 1]);
+    const seps = firstTwenty.map((t, i) => t === 'separable' ? i : -1).filter(i => i >= 0);
+    for (let i = 1; i < seps.length; i++) expect(seps[i] - seps[i - 1]).toBeGreaterThanOrEqual(5);
+    expect(new Set(route.slice(0, 12).map(c => c.deckId)).size).toBe(3);
+    // Igual en todos los aparatos.
+    expect(C.newRoute(cards.slice().reverse().reverse(), decks).map(c => c.id)).toEqual(route.map(c => c.id));
+  });
+
+  it('puts basic levels first and the latest class a little earlier', () => {
+    const cards = [...mk('b', ['das Abenteuer', 'der Abfall', 'die Abbildung']), ...mk('g', ['die Adresse', 'der Anfang', 'die Angst'])];
+    expect(C.newRoute(cards, decks)[0].deckId).toBe('g');
+    expect(C.deckLevel({ name: 'Goethe A1 · Familie' })).toBeLessThan(C.deckLevel({ name: 'Goethe A2 · Vocabulario' }));
+    expect(C.deckLevel({ name: 'x', level: 'b1' })).toBe(2);
+    const classes = [...mk('c3', ['der Tisch', 'die Bank']), ...mk('c4', ['der Wohnort', 'die Spende'])];
+    expect(C.newRoute(classes, decks)[0].deckId).toBe('c4');
+  });
+
+  it('continues the alternation from the last new card shown and next() follows the route', () => {
+    const cards = mk('g', ['abholen', 'die Adresse']);
+    expect(C.newRoute(cards, decks, { recent: ['separable'] })[0].back).toBe('die Adresse');
+    const states = new Map(cards.map(c => [c.id, C.fresh()]));
+    const route = new Map([[cards[1].id, 0], [cards[0].id, 1]]);
+    expect(C.next(cards, states, { route }).card.id).toBe(cards[1].id);
+    expect(C.next(cards, states, {}).card.id).toBe(cards[0].id);
+  });
+});
