@@ -4,8 +4,8 @@
 //   · A: pulsa lo que tiene el foco.  B: atrás (cierra la hoja o ventana de encima).
 //   · Menú (≡): abre Alemán.
 // Cada pantalla puede quedarse con los botones antes que el foco: hoy solo el repaso
-// de alemán (GermanStudy.padAction): A da la vuelta y confirma, ← → mueven la
-// calificación, B cierra, X vuelve a decir la tarjeta, Y «Más ejemplos», LB deshace.
+// de alemán (GermanStudy.padAction): un botón por calificación (A Bien, X Difícil,
+// B Fácil, Y Otra vez; sin girar, cualquiera da la vuelta), View cierra, LB deshace.
 // Escribir sigue siendo cosa del teclado: el mando no escribe.
 (function (root) {
   'use strict';
@@ -13,12 +13,12 @@
   if (!doc || !root.navigator || typeof root.navigator.getGamepads !== 'function') return;
 
   // Mapa «standard» (mandos XInput / Xbox en Chrome y Edge).
-  const BTN = { 0: 'a', 1: 'b', 2: 'x', 3: 'y', 4: 'lb', 5: 'rb', 8: 'back', 9: 'start', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
+  const BTN = { 0: 'a', 1: 'b', 2: 'x', 3: 'y', 4: 'lb', 5: 'rb', 6: 'lt', 7: 'rt', 8: 'back', 9: 'start', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
   const DIRS = ['up', 'down', 'left', 'right'];
   const REPEAT_FIRST = 380, REPEAT_NEXT = 140, STICK = 0.55;
 
   const held = Object.create(null); // botón → {since, last}
-  let raf = 0, hinted = false;
+  let raf = 0, hinted = false, backup = 0, lastPoll = 0;
 
   const FOCUSABLE = 'button, a[href], input:not([type="hidden"]), select, textarea, [tabindex]:not([tabindex="-1"]), [role="button"]';
   const visible = el => {
@@ -132,6 +132,9 @@
     if (btn === 'start' && root.GermanStudy && typeof root.GermanStudy.open === 'function') root.GermanStudy.open();
   }
 
+  // Un fallo en una pantalla nunca debe parar el sondeo del mando.
+  function safePress(b) { try { press(b); } catch (e) { try { console.error(e); } catch (x) {} } }
+
   function pressedSet(pad) {
     const out = new Set();
     pad.buttons.forEach((b, i) => { if (BTN[i] && (b.pressed || b.value > 0.5)) out.add(BTN[i]); });
@@ -144,23 +147,41 @@
   }
 
   function poll() {
-    raf = 0;
+    raf = 0; lastPoll = performance.now();
     const pads = [...(root.navigator.getGamepads() || [])].filter(Boolean);
-    if (!pads.length) { for (const k in held) delete held[k]; return; }
+    if (!pads.length) {
+      for (const k in held) delete held[k];
+      doc.documentElement.classList.remove('pad-connected');
+      root.clearInterval(backup); backup = 0;
+      return;
+    }
     const now = performance.now();
+    buzzPad = pads[0];
     const down = new Set();
     pads.forEach(p => pressedSet(p).forEach(b => down.add(b)));
     const active = !doc.hidden && (typeof doc.hasFocus !== 'function' || doc.hasFocus());
     for (const b of Object.keys(held)) if (!down.has(b)) delete held[b];
     for (const b of down) {
       const h = held[b];
-      if (!h) { held[b] = { since: now, last: now }; if (active) press(b); continue; }
+      if (!h) { held[b] = { since: now, last: now }; if (active) { safePress(b); if (!DIRS.includes(b)) buzz(); } continue; }
       // Mantener una dirección repite (para bajar por una lista larga).
-      if (DIRS.includes(b) && now - h.since > REPEAT_FIRST && now - h.last > REPEAT_NEXT) { h.last = now; if (active) press(b); }
+      if (DIRS.includes(b) && now - h.since > REPEAT_FIRST && now - h.last > REPEAT_NEXT) { h.last = now; if (active) safePress(b); }
     }
     raf = root.requestAnimationFrame(poll);
   }
-  function start() { if (!raf) raf = root.requestAnimationFrame(poll); }
+  // Un golpecito de vibración al pulsar, si el mando lo admite: se nota que ha entrado.
+  let buzzPad = null;
+  function buzz() {
+    const act = buzzPad && buzzPad.vibrationActuator;
+    if (!act || typeof act.playEffect !== 'function') return;
+    try { act.playEffect('dual-rumble', { duration: 28, weakMagnitude: 0.35, strongMagnitude: 0 }).catch(() => {}); } catch (e) {}
+  }
+  function start() {
+    if (!raf) raf = root.requestAnimationFrame(poll);
+    doc.documentElement.classList.add('pad-connected');
+    // Respaldo por si el navegador frena requestAnimationFrame: una pulsación corta no se pierde.
+    if (!backup) backup = root.setInterval(() => { if (!raf) return; if (performance.now() - lastPoll > 60) { root.cancelAnimationFrame(raf); poll(); } }, 40);
+  }
 
   function hint() {
     if (hinted) return;
@@ -177,7 +198,12 @@
 
   // Recuadro bien visible en lo que tiene el foco (solo mientras se usa el mando).
   const style = doc.createElement('style');
-  style.textContent = 'html.pad-on :focus{outline:3px solid var(--accent,#5b82a6)!important;outline-offset:3px!important;}';
+  // Con mando conectado, cada calificación del repaso lleva su botón (Y · X · A · B).
+  style.textContent = 'html.pad-on :focus{outline:3px solid var(--accent,#5b82a6)!important;outline-offset:3px!important;}' +
+    'html.pad-connected .dk-g{position:relative}' +
+    'html.pad-connected .dk-g::after{position:absolute;top:4px;right:6px;font:700 10px/16px system-ui,sans-serif;width:16px;height:16px;border-radius:50%;color:#fff;text-align:center;opacity:.85}' +
+    'html.pad-connected .dk-g1::after{content:"Y";background:#c9a227}html.pad-connected .dk-g2::after{content:"X";background:#2f6fd0}' +
+    'html.pad-connected .dk-g3::after{content:"A";background:#3c9a4b}html.pad-connected .dk-g4::after{content:"B";background:#c8453b}';
   (doc.head || doc.documentElement).appendChild(style);
 
   root.AppGamepad = { press, _layer: layer };

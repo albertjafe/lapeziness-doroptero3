@@ -109,7 +109,7 @@
   // ---------- Guardado tranquilo ----------
   let dirty = false, flushTimer = null;
   let ls = null; // hoja «Escuchar y traducir» abierta (ver más abajo)
-  let listenTypedAt = 0, reviewTypedAt = 0;
+  let listenTypedAt = 0, reviewTypedAt = 0, padAt = 0;
   // Mientras escribes en «Escuchar y traducir», ni el guardado del documento
   // entero (~6 MB) ni la sincronización con la nube compiten con la tecla
   // siguiente (como hace el Diario): esperan a 15 s sin escribir.
@@ -122,6 +122,10 @@
     if (doc.hidden || !a) return 0;
     if (ls && (a.id === 'dkListenHeard' || a.id === 'dkListenAnswer')) return Math.max(0, 15000 - (Date.now() - listenTypedAt));
     if (a.id === 'dkType' && reviewOpen()) return Math.max(0, 15000 - (Date.now() - reviewTypedAt));
+    // Repasando con el mando: guardar o sincronizar el documento entero bloquea ~0,5 s y una
+    // pulsación corta en ese rato se pierde (el navegador solo da el estado del mando, no un
+    // historial). Se espera a 15 s sin tocar el mando; al cerrar el repaso se guarda.
+    if (reviewOpen() && padAt) return Math.max(0, 15000 - (Date.now() - padAt));
     return 0;
   }
   function touch() {
@@ -676,20 +680,23 @@
     if (k === 'r' || k === 'R') { e.preventDefault(); speak(cardTexts(rv.card, rv.revealed).qText); }
   }
 
-  // Mando (gamepad.js): en el repaso, A da la vuelta y confirma la calificación
-  // recuadrada, ← → la mueven, B cierra, X vuelve a decir la tarjeta, Y abre
-  // «Más ejemplos», LB deshace. Devuelve true si se ocupó del botón; si no, el
-  // mando mueve el foco por la pantalla como siempre.
+  // Mando (gamepad.js). En el repaso, un botón por calificación (como la cruz del mando):
+  // A = Bien (o la recuadrada si se movió con ← →), X = Difícil, B = Fácil, Y = Otra vez.
+  // Sin girar, cualquiera de los cuatro da la vuelta. View (⧉) cierra, LB deshace,
+  // RB vuelve a decir la tarjeta, RT «Más ejemplos». Devuelve true si se ocupó del
+  // botón; si no, el mando mueve el foco por la pantalla como siempre.
+  const PAD_GRADE = { y: 1, x: 2, a: 0, b: 4 };
   function padAction(btn) {
     if (sheetOpen()) {
-      if (ls && ls.item && btn === 'x') { onListenClick('listen-play'); return true; }
+      if (ls && ls.item && (btn === 'rb' || btn === 'x')) { onListenClick('listen-play'); return true; }
       return false;
     }
     if (!reviewOpen()) return false;
-    lastInteraction = Date.now();
-    if (btn === 'b') { closeReview(); return true; }
+    lastInteraction = padAt = Date.now();
+    if (btn === 'back') { closeReview(); return true; }
     if (btn === 'lb') { undo(); return true; }
     if (!rv.card) {
+      if (btn === 'b') { closeReview(); return true; }
       if (btn === 'a') {
         const f = doc.activeElement, rvEl = $('dkReview');
         if (f && f !== doc.body && rvEl && rvEl.contains(f)) return false; // el mando pulsa lo que tiene el foco
@@ -697,11 +704,15 @@
       }
       return false;
     }
-    if (btn === 'a') { if (!rv.revealed) reveal(); else grade(pickedGrade()); return true; }
+    if (btn in PAD_GRADE) {
+      if (!rv.revealed) reveal();
+      else grade(PAD_GRADE[btn] || pickedGrade());
+      return true;
+    }
     if (btn === 'left' || btn === 'right') { if (rv.revealed) movePick(btn === 'left' ? -1 : 1); return true; }
     if (btn === 'up' || btn === 'down') { if (btn === 'down' && !rv.revealed) reveal(); return true; }
-    if (btn === 'x') { speak(cardTexts(rv.card, rv.revealed).qText); return true; }
-    if (btn === 'y') { if (rv.revealed && K.cardExtras(rv.card).sheet) openExamplesSheet(rv.card); return true; }
+    if (btn === 'rb') { speak(cardTexts(rv.card, rv.revealed).qText); return true; }
+    if (btn === 'rt') { if (rv.revealed && K.cardExtras(rv.card).sheet) openExamplesSheet(rv.card); return true; }
     return true;
   }
 

@@ -596,7 +596,7 @@ test('listening: typing is not interrupted by saving the whole document every 30
 });
 
 // 15-12-2026: mando tipo Xbox (Gamepad API). Se simula un mando «standard».
-test('gamepad: the D-pad moves the focus, A presses, and in the review A flips and confirms, ← → move the grade, B closes', async ({ page }) => {
+test('gamepad: the D-pad moves the focus, A presses; in the review each face button is a grade and any of them flips', async ({ page }) => {
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   await page.setViewportSize({ width: 1366, height: 860 });
   await page.addInitScript(() => {
@@ -606,7 +606,7 @@ test('gamepad: the D-pad moves the focus, A presses, and in the review A flips a
     Document.prototype.hasFocus = () => true;
   });
   await prepare(page);
-  await pasteCards(page, 'der Hund - el perro\ndie Katze - el gato');
+  await pasteCards(page, 'der Hund - el perro\ndie Katze - el gato\ndas Haus - la casa');
   const tap = async i => {
     await page.evaluate(i => { window.__pad.buttons[i] = { pressed: true, value: 1 }; }, i);
     await page.waitForTimeout(80);
@@ -614,11 +614,8 @@ test('gamepad: the D-pad moves the focus, A presses, and in the review A flips a
     await page.waitForTimeout(80);
   };
   await page.evaluate(() => window.dispatchEvent(new Event('gamepadconnected')));
-  const A = 0, B = 1, DOWN = 13, LEFT = 14, RIGHT = 15, UP = 12;
-  // Sin foco, la cruceta lo pone en el primer botón; luego se mueve hasta «Repasar».
-  await page.evaluate(() => document.activeElement && document.activeElement.blur());
+  const A = 0, B = 1, X = 2, Y = 3, LB = 4, VIEW = 8, DOWN = 13, LEFT = 14, RIGHT = 15, UP = 12;
   await page.locator('.dk-start').focus();
-  await expect(page.locator('.dk-start')).toBeFocused();
   await tap(DOWN);
   await expect(page.locator('.dk-start')).not.toBeFocused();
   await expect(page.locator('html')).toHaveClass(/pad-on/);
@@ -627,23 +624,38 @@ test('gamepad: the D-pad moves the focus, A presses, and in the review A flips a
   await tap(A);
   await expect(page.locator('#dkReview')).toBeVisible();
   await expect(page.locator('.dk-q')).toContainText('der Hund');
-  // A da la vuelta; Bien recuadrada; → → Fácil… ← vuelve a Bien; A confirma.
-  await tap(A);
+  const lastGrade = () => page.evaluate(() => db.deutschCards.reviews.at(-1).g);
+  // Sin girar, X da la vuelta (no califica); X otra vez = Difícil.
+  await tap(X);
   await expect(page.locator('.dk-a')).toContainText('el perro');
+  await tap(X);
+  await expect(page.locator('.dk-q')).toContainText('die Katze');
+  expect(await lastGrade()).toBe(2);
+  // A gira y la siguiente A pasa a la tarjeta siguiente sin perder pulsaciones.
+  await tap(A);
+  await expect(page.locator('.dk-a')).toContainText('el gato');
+  // ← → mueven la recuadrada y A la confirma.
   await expect(page.locator('.dk-g3')).toHaveClass(/is-picked/);
   await tap(RIGHT);
   await expect(page.locator('.dk-g4')).toHaveClass(/is-picked/);
-  await tap(LEFT);
-  await tap(LEFT);
+  await tap(LEFT); await tap(LEFT);
   await expect(page.locator('.dk-g2')).toHaveClass(/is-picked/);
   await tap(A);
-  await expect(page.locator('.dk-q')).toContainText('die Katze');
-  expect(await page.evaluate(() => db.deutschCards.reviews.at(-1).g)).toBe(2);
-  // LB deshace.
-  await tap(4);
-  await expect(page.locator('.dk-q')).toContainText('der Hund');
-  // B cierra el repaso.
+  expect(await lastGrade()).toBe(2);
+  await expect(page.locator('.dk-q')).toContainText('das Haus');
+  await tap(A);
   await tap(B);
+  expect(await lastGrade()).toBe(4);
+  // LB deshace.
+  await tap(LB);
+  await expect(page.locator('.dk-q')).toContainText('das Haus');
+  await tap(A);
+  await tap(Y);
+  expect(await lastGrade()).toBe(1);
+  // Mientras se repasa con el mando no se guarda ni sincroniza el documento entero (bloquea y se perderían pulsaciones).
+  expect(await page.evaluate(() => GermanStudy.typingDelay())).toBeGreaterThan(0);
+  // View cierra el repaso.
+  await tap(VIEW);
   await expect(page.locator('#dkReview')).toBeHidden();
   // En una hoja, B la cierra.
   await page.locator('#view-deutsch [data-dk="settings"]').click();
