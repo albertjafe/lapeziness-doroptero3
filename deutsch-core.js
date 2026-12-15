@@ -165,7 +165,8 @@
 
   // La siguiente tarjeta, como Anki: aprendizaje que toca, luego repasos y
   // nuevas mezclados; si no queda nada, adelanta aprendizaje (20 min).
-  function next(cards, states, { now = Date.now(), cfg = DEFAULTS, newDone = 0, reviewDone = 0, shownNew = 0, shownReview = 0, skip = null } = {}) {
+  // route: Map id → puesto en la hoja de ruta de las nuevas (newRoute).
+  function next(cards, states, { now = Date.now(), cfg = DEFAULTS, newDone = 0, reviewDone = 0, shownNew = 0, shownReview = 0, skip = null, route = null } = {}) {
     let learnNow = null, learnAhead = null, learnCount = 0, nextLearnAt = Infinity;
     const reviews = [], news = [];
     const ahead = now + cfg.learnAheadMin * MIN;
@@ -181,6 +182,7 @@
       else news.push(c);
     }
     reviews.sort((a, b) => a.s.due - b.s.due);
+    if (route) news.sort((a, b) => (route.has(a.id) ? route.get(a.id) : Infinity) - (route.has(b.id) ? route.get(b.id) : Infinity));
     const counts = {
       new: Math.min(news.length, Math.max(0, cfg.newPerDay - newDone)),
       learn: learnCount,
@@ -826,11 +828,110 @@
     return lines.join('\n') + '\n';
   }
 
+  // ---------- Hoja de ruta de las nuevas ----------
+  // Las nuevas ya no salen en el orden de importación (mazo tras mazo, y los
+  // Goethe en orden alfabético: ab-, an-, auf-… = separables seguidas). La
+  // ruta se calcula del contenido, igual en todos los aparatos:
+  // 1) nivel del mazo (A1 antes que A2…; deck.level o el nombre; una clase
+  //    cuenta como el nivel del curso y la más reciente lleva un empujón),
+  // 2) todos los mazos mezclados en proporción a lo que les queda,
+  // 3) lo fácil antes dentro del mismo nivel,
+  // 4) nunca dos del mismo tipo seguidas y como mucho una separable de cada 5.
+  const LEVELS = { A1: 0, A2: 1, B1: 2, B2: 3, C1: 4, C2: 5 };
+  const CLASS_LEVEL = 1.5, LOW_LEVEL = 4, SEP_GAP = 5, ROUTE_WINDOW = 40;
+  const SEP_PREFIX = /^(ab|an|auf|aus|bei|ein|fern|fest|her|hin|los|mit|nach|statt|vor|weg|weiter|zu|zurück|zusammen|um|durch|dabei|dazu|vorbei|herein|heraus|hinaus|hinein)(?=[a-zäöüß]{3,})/;
+  const NOT_SEP = new Set(['antworten', 'zusammen', 'mitten', 'außen', 'umsonst', 'ebenfalls', 'überzeugen', 'zuerst', 'zuletzt', 'nachher', 'vorher', 'herzlichen', 'zufrieden', 'abends', 'morgens']);
+  const NOT_VERB = new Set(['zusammen', 'mitten', 'außen', 'umsonst', 'ebenfalls', 'zuerst', 'zuletzt', 'nachher', 'vorher', 'herzlichen', 'zufrieden', 'abends', 'morgens', 'oben', 'unten', 'innen', 'neben', 'zwischen', 'gestern', 'morgen', 'trotzdem', 'deswegen', 'deshalb', 'wegen', 'eigentlich', 'übrigens', 'unbedingt', 'insgesamt', 'mindestens', 'damals', 'zunächst', 'jedoch', 'allerdings', 'stattdessen', 'dagegen', 'danach', 'gelegentlich', 'zufällig', 'eben', 'seltsam']);
+  function mainGerman(back) {
+    return String(back || '').split(/\s+[\/·|]\s+|\n/)[0].replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  function cardType(card) {
+    if (!card) return 'palabra';
+    if (card.kind === 'cloze') return 'frase';
+    const de = mainGerman(card.back), words = de.split(' ').filter(Boolean);
+    if (/[.!?…]$/.test(de) || words.length >= 5) return 'frase';
+    if (/^(der|die|das)\s/i.test(de) && /^[A-ZÄÖÜ]/.test(words[1] || '')) return 'sustantivo';
+    if (/(^|\s)sich(\s|$)/.test(de) || /\b(etwas|jemandem|jemanden|jdm|jdn|etw)\b/.test(de)) return 'verbo-prep';
+    if (words.length >= 2 && /^[a-zäöüß]+$/.test(words[0]) && /^(von|auf|über|um|an|mit|für|vor|nach|zu|bei|aus|in)$/.test(words[words.length - 1])) return 'verbo-prep';
+    const w = words.length === 1 ? words[0] : '';
+    if (w && /^[a-zäöüß]+$/.test(w) && /(en|ern|eln)$/.test(w) && !NOT_SEP.has(w) && SEP_PREFIX.test(w)) return 'separable';
+    if (w && /^[a-zäöüß]+$/.test(w) && /[^aeiouäöü](en|ern|eln)$/.test(w) && w.length > 4 && !NOT_VERB.has(w)) return 'verbo';
+    if (words.length >= 2) return 'expresion';
+    return 'palabra';
+  }
+  // 0 (fácil) … 1 (difícil): varios significados, largo, tipo complicado.
+  function cardDifficulty(card) {
+    const front = String(card && card.front || ''), back = String(card && card.back || '');
+    const type = cardType(card);
+    const meanings = (front.match(/\s\/\s|,\s|;/g) || []).length + (front.includes('(') ? 0.5 : 0) + (back.match(/\s\/\s/g) || []).length * 0.5;
+    const len = Math.min(1, mainGerman(back).length / 40);
+    const base = { separable: 0.35, 'verbo-prep': 0.35, frase: 0.4, expresion: 0.25, verbo: 0.15, sustantivo: 0.1, palabra: 0.05 }[type] || 0.2;
+    return Math.max(0, Math.min(1, base + Math.min(0.35, meanings * 0.12) + len * 0.3));
+  }
+  function classNumber(deck) {
+    const m = /^clase[\s-]*(\d+)/i.exec(String(deck && (deck.name || '')).trim()) || /^clase-(\d+)/i.exec(String(deck && deck.id || ''));
+    return m ? Number(m[1]) : 0;
+  }
+  function deckLevel(deck) {
+    if (!deck) return CLASS_LEVEL;
+    const own = String(deck.level || '').toUpperCase();
+    if (own in LEVELS) return LEVELS[own];
+    const name = String(deck.name || '');
+    if (/prioridad baja|reconocimiento/i.test(name)) return LOW_LEVEL;
+    const m = /\b([ABC][12])\b/i.exec(name);
+    if (m) return LEVELS[m[1].toUpperCase()];
+    return CLASS_LEVEL;
+  }
+  // cards: las nuevas (en su orden de mazo); decks: Map o lista de mazos.
+  // recent: tipos de las últimas nuevas ya enseñadas (la más reciente al final),
+  // para que la ruta siga alternando desde donde lo dejaste.
+  // Devuelve las mismas tarjetas en el orden de la ruta.
+  function newRoute(cards, decks, { recent = [] } = {}) {
+    const deckMap = decks instanceof Map ? decks : new Map((decks || []).map(d => [d.id, d]));
+    let latest = 0;
+    for (const d of deckMap.values()) latest = Math.max(latest, classNumber(d));
+    const byDeck = new Map();
+    for (const c of cards || []) { if (!byDeck.has(c.deckId)) byDeck.set(c.deckId, []); byDeck.get(c.deckId).push(c); }
+    const rows = [];
+    for (const [deckId, list] of byDeck) {
+      const deck = deckMap.get(deckId);
+      let level = deckLevel(deck);
+      if (latest && classNumber(deck) === latest) level -= 0.5; // la clase de esta semana, un poco antes
+      list.forEach((c, i) => {
+        const frac = list.length > 1 ? i / (list.length - 1) : 0.5;
+        const diff = cardDifficulty(c);
+        rows.push({ c, type: cardType(c), key: level * 0.6 + frac + diff * 0.5, tie: hash(String(c.id)) });
+      });
+    }
+    rows.sort((a, b) => a.key - b.key || (a.tie < b.tie ? -1 : a.tie > b.tie ? 1 : 0));
+    const out = [];
+    let prevType = recent.length ? recent[recent.length - 1] : '', sinceSep = SEP_GAP;
+    for (let i = recent.length - 1, n = 1; i >= 0 && n < SEP_GAP; i--, n++) if (recent[i] === 'separable') { sinceSep = n; break; }
+    while (rows.length) {
+      const limit = Math.min(rows.length, ROUTE_WINDOW);
+      let pick = -1;
+      for (let i = 0; i < limit && pick < 0; i++) {
+        const t = rows[i].type;
+        if (t === prevType) continue;
+        if (t === 'separable' && sinceSep < SEP_GAP) continue;
+        pick = i;
+      }
+      if (pick < 0) for (let i = 0; i < limit && pick < 0; i++) if (rows[i].type !== prevType) pick = i;
+      if (pick < 0) pick = 0;
+      const r = rows.splice(pick, 1)[0];
+      out.push(r.c);
+      prevType = r.type;
+      sinceSep = r.type === 'separable' ? 1 : sinceSep + 1;
+    }
+    return out;
+  }
+
   return {
     MIN, HOUR, DAY, GRADES, DEFAULTS, config, dayStart, dayKey, addDays,
     fresh, answer, preview, formatInterval, buildStates, todayCounts, next,
     htmlToText, decodeEntities, clozeNumbers, clozeParts, plainCloze, hash, deckIdFor, textCardId,
     splitRows, parseText, parsePack, insert, exportText, parseExamples, examplesText, cardExtras,
     listenPool, checkTranslation, listenAlts, addListenAlt, checkDictation, isTypeCard, checkGerman, checkCard, backVariants, suggestGrade,
+    cardType, cardDifficulty, deckLevel, newRoute,
   };
 });

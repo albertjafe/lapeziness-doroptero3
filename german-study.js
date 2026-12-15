@@ -72,7 +72,12 @@
     // «Ya la sé» (known = fecha) sale de la cola igual que una suspendida.
     const active = all.filter(c => !c.suspended && !c.known);
     const built = K.buildStates(all, s.reviews, cfg);
-    model = { store: s, sig, cfg, day, decks, all, active, states: built.states, history: built.history };
+    // Hoja de ruta de las nuevas: mezcla mazos, nivel, dificultad y tipo (DeutschCore.newRoute).
+    const fresh = active.filter(c => (built.states.get(c.id) || {}).phase === 'new');
+    const recent = all.filter(c => { const st = built.states.get(c.id); return st && st.phase !== 'new' && st.first; })
+      .sort((a, b) => built.states.get(a.id).first - built.states.get(b.id).first).slice(-5).map(K.cardType);
+    const route = new Map(K.newRoute(fresh, decks, { recent }).map((c, i) => [c.id, i]));
+    model = { store: s, sig, cfg, day, decks, all, active, route, states: built.states, history: built.history };
     modelDirty = false;
     return model;
   }
@@ -102,7 +107,7 @@
   function countsFor(m, deckIds, extra = {}) {
     const today = K.todayCounts(m.history, Date.now(), m.cfg);
     const cards = deckIds ? m.active.filter(c => deckIds.has(c.deckId)) : m.active;
-    return Object.assign(K.next(cards, m.states, Object.assign({ now: Date.now(), cfg: m.cfg, newDone: today.newDone, reviewDone: today.reviewDone }, extra)), { today, cards });
+    return Object.assign(K.next(cards, m.states, Object.assign({ now: Date.now(), cfg: m.cfg, newDone: today.newDone, reviewDone: today.reviewDone, route: m.route }, extra)), { today, cards });
   }
   const dueTotal = c => c.new + c.learn + c.review;
 
