@@ -664,3 +664,99 @@ test('gamepad: the D-pad moves the focus, A presses; in the review each face but
   await expect(page.locator('#dkSheet')).toBeHidden();
   expect(errors).toEqual([]);
 });
+
+test('order the sentence: shuffled words from your examples, placed by mouse, keyboard or gamepad, with hint and «Mi orden también vale»', async ({ page }) => {
+  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  await page.setViewportSize({ width: 1366, height: 860 });
+  await page.addInitScript(() => {
+    window.__spoken = [];
+    const fake = { speak: u => window.__spoken.push(u.text), cancel() {}, getVoices: () => [], addEventListener() {} };
+    Object.defineProperty(window, 'speechSynthesis', { configurable: true, get: () => fake });
+    window.SpeechSynthesisUtterance = function(text) { this.text = text; };
+    const pad = { id: 'Xbox test', index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
+    window.__pad = pad;
+    navigator.getGamepads = () => [pad];
+    Document.prototype.hasFocus = () => true;
+  });
+  await prepare(page);
+  await importPack(page, { schema: 'german-study-pack.v1', metadata: { title: 'Clase 5' }, cards: [
+    { type: 'es_de', front: 'aun así', back: 'trotzdem', example: 'Ich bin müde. Trotzdem lerne ich.', examples: ['Trotzdem gehe ich heute ins Kino. | Aun así hoy voy al cine.', 'Bis bald! | ¡Hasta pronto!'] },
+  ], exercises: [] });
+  await page.locator('#view-deutsch [data-dk="order"]').click();
+  const sheet = page.locator('#dkSheet');
+  await expect(sheet.locator('#dkSheetTitle')).toHaveText('Ordenar la frase');
+  await expect(sheet.locator('.dk-ord-es')).toHaveText('Aun así hoy voy al cine.');
+  const pool = sheet.locator('.dk-ord-pool .dk-ord-chip');
+  // La primera palabra sale en minúscula (no delata el principio) y nada suena todavía.
+  await expect(pool).toHaveCount(6);
+  expect((await pool.allTextContents()).sort()).toEqual(['Kino', 'gehe', 'heute', 'ich', 'ins', 'trotzdem']);
+  expect(await page.evaluate(() => window.__spoken.length)).toBe(0);
+  await expect(sheet.locator('[data-dk="order-check"]')).toBeDisabled();
+  const line = sheet.locator('.dk-ord-line .dk-ord-chip');
+  // Ratón: tocar coloca; tocar una colocada la devuelve.
+  await pool.filter({ hasText: 'trotzdem' }).click();
+  await pool.filter({ hasText: /^ich$/ }).click();
+  await expect(line).toHaveText(['trotzdem', 'ich']);
+  await line.nth(1).click();
+  await expect(line).toHaveText(['trotzdem']);
+  // Teclado: las primeras letras colocan la palabra; «i» es ambigua (ich / ins) y se marca.
+  await page.keyboard.press('g');
+  await expect(line).toHaveText(['trotzdem', 'gehe']);
+  await page.keyboard.press('i');
+  await expect(sheet.locator('.dk-ord-chip.is-match')).toHaveCount(2);
+  await page.keyboard.press('c');
+  await expect(line).toHaveText(['trotzdem', 'gehe', 'ich']);
+  await page.keyboard.press('i'); await page.keyboard.press('n');
+  await expect(line).toHaveText(['trotzdem', 'gehe', 'ich', 'ins']);
+  // ⌫ quita la última; la pista conserva el principio correcto y pone la siguiente.
+  await page.keyboard.press('Backspace');
+  await sheet.locator('[data-dk="order-hint"]').click();
+  await expect(line).toHaveText(['trotzdem', 'gehe', 'ich', 'heute']);
+  await page.keyboard.press('k'); await page.keyboard.press('i');
+  await expect(line).toHaveText(['trotzdem', 'gehe', 'ich', 'heute', 'Kino', 'ins']);
+  await expect(sheet.locator('.dk-ord-end')).toHaveText('.');
+  await page.keyboard.press('Enter');
+  await expect(sheet.locator('.dk-listen-verdict')).toContainText('Casi');
+  await expect(sheet.locator('.dk-w.is-order')).toHaveCount(1);
+  await expect(sheet.locator('.dk-ord-de')).toContainText('Trotzdem gehe ich heute ins Kino.');
+  await expect.poll(() => page.evaluate(() => window.__spoken.at(-1))).toBe('Trotzdem gehe ich heute ins Kino.');
+  // «Mi orden también vale» lo guarda en la tarjeta.
+  await sheet.locator('[data-dk="order-accept"]').click();
+  await expect(sheet.locator('.dk-listen-verdict')).toContainText('Bien');
+  expect(await page.evaluate(() => db.deutschCards.cards.find(c => c.back === 'trotzdem').acceptOrder)).toBe('Trotzdem gehe ich heute ins Kino. | trotzdem gehe ich heute Kino ins');
+  await expect(sheet.locator('[data-dk="order-next"]')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(line).toHaveCount(0);
+  // Mando: la cruceta mueve el foco por las palabras, A coloca, LB quita, X pista, Y vacía.
+  const tap = async i => {
+    await page.evaluate(i => { window.__pad.buttons[i] = { pressed: true, value: 1 }; }, i);
+    await page.waitForTimeout(80);
+    await page.evaluate(i => { window.__pad.buttons[i] = { pressed: false, value: 0 }; }, i);
+    await page.waitForTimeout(80);
+  };
+  await page.evaluate(() => window.dispatchEvent(new Event('gamepadconnected')));
+  const A = 0, B = 1, X = 2, Y = 3, LB = 4, RIGHT = 15;
+  await pool.first().focus();
+  const second = await pool.nth(1).textContent();
+  await tap(RIGHT);
+  await tap(A);
+  await expect(line).toHaveText([second]);
+  // El foco se queda en el mismo hueco (la palabra que ahora ocupa ese sitio).
+  await expect(pool.nth(1)).toBeFocused();
+  await tap(LB);
+  await expect(line).toHaveCount(0);
+  for (let i = 0; i < 6; i++) await tap(X);
+  await expect(line).toHaveText(['trotzdem', 'gehe', 'ich', 'heute', 'ins', 'Kino']);
+  await expect(sheet.locator('[data-dk="order-check"]')).toBeFocused();
+  await tap(A);
+  await expect(sheet.locator('.dk-listen-verdict')).toContainText('Bien');
+  await tap(Y);
+  await expect(line).toHaveCount(0);
+  await tap(X);
+  await tap(Y);
+  await expect(line).toHaveCount(0);
+  await tap(B);
+  await expect(sheet).toBeHidden();
+  await expect.poll(() => page.evaluate(() => db.germanStudy.sessions.filter(s => s.mode === 'order' && s.endedAt).length)).toBe(1);
+  expect(errors).toEqual([]);
+});

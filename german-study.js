@@ -114,6 +114,7 @@
   // ---------- Guardado tranquilo ----------
   let dirty = false, flushTimer = null;
   let ls = null; // hoja «Escuchar y traducir» abierta (ver más abajo)
+  let os = null; // hoja «Ordenar la frase» abierta
   let listenTypedAt = 0, reviewTypedAt = 0, padAt = 0;
   // Mientras escribes en «Escuchar y traducir», ni el guardado del documento
   // entero (~6 MB) ni la sincronización con la nube compiten con la tecla
@@ -130,7 +131,7 @@
     // Repasando con el mando: guardar o sincronizar el documento entero bloquea ~0,5 s y una
     // pulsación corta en ese rato se pierde (el navegador solo da el estado del mando, no un
     // historial). Se espera a 15 s sin tocar el mando; al cerrar el repaso se guarda.
-    if (reviewOpen() && padAt) return Math.max(0, 15000 - (Date.now() - padAt));
+    if ((reviewOpen() || os) && padAt) return Math.max(0, 15000 - (Date.now() - padAt));
     return 0;
   }
   function touch() {
@@ -140,7 +141,7 @@
     // abierto se guarda cada 5 min; siempre al cerrarlo y al cambiar de app.
     // «Escuchar y traducir» cuenta como repaso: antes se guardaba cada 30 s y,
     // con un documento de ~6 MB, cada guardado congelaba ~0,5 s lo que escribías.
-    if (!flushTimer) flushTimer = setTimeout(idleFlush, reviewOpen() || ls ? 300000 : 30000);
+    if (!flushTimer) flushTimer = setTimeout(idleFlush, reviewOpen() || ls || os ? 300000 : 30000);
   }
   function idleFlush() {
     flushTimer = null;
@@ -231,7 +232,7 @@
     if (!s) {
       const goal = activeGoal();
       s = T.create({ id: uid(), deviceId, goalId: goal ? goal.id : null, queue: [] });
-      s.mode = mode; s.activity = mode === 'free' ? 'free-study' : mode === 'listen' ? 'listen' : 'cards';
+      s.mode = mode; s.activity = mode === 'free' ? 'free-study' : mode === 'listen' ? 'listen' : mode === 'order' ? 'order' : 'cards';
       study().sessions.push(s);
     }
     activeId = s.id;
@@ -694,6 +695,7 @@
   function padAction(btn) {
     if (sheetOpen()) {
       if (ls && ls.item && (btn === 'rb' || btn === 'x')) { onListenClick('listen-play'); return true; }
+      if (os && os.item) return orderPad(btn);
       return false;
     }
     if (!reviewOpen()) return false;
@@ -738,6 +740,7 @@
       el.addEventListener('focusin', e => { if (ls && (e.target.id === 'dkListenHeard' || e.target.id === 'dkListenAnswer')) ls.lastBox = e.target.id; });
       el.addEventListener('keydown', e => {
         if (e.key === 'Escape') { e.stopPropagation(); closeSheet(); return; }
+        if (os && onOrderKey(e)) return;
         // Volver a escuchar sin soltar la caja: Ctrl+Espacio (con Mayús, más despacio); fuera de las cajas, R.
         if (ls && ls.item && !e.isComposing && ((e.ctrlKey && (e.code === 'Space' || e.key === ' ')) || ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && !e.altKey && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)))) {
           e.preventDefault(); onListenClick(e.shiftKey ? 'listen-slow' : 'listen-play'); return;
@@ -768,6 +771,7 @@
     doc.documentElement.classList.remove('dk-sheet-open');
     pendingImport = null;
     if (ls) endListen();
+    if (os) endOrder();
     if (reviewOpen()) paintReview(); else paint();
   }
 
@@ -938,6 +942,208 @@
     invalidate(); touch();
     ls.scope = s.settings.listenScope;
     ls.queue = shuffle(listenItems(ls.scope).items.filter(x => x.id !== ls.item.id));
+  }
+
+  // ---------- Ordenar la frase ----------
+  // Las palabras de una de tus frases (las de «Escuchar y traducir») salen
+  // desordenadas, con la frase en español arriba, y se ponen en orden. Practica
+  // dónde va cada cosa en alemán: verbo en segunda posición, inversión tras
+  // trotzdem o dagegen, prefijo separable al final, verbo al final de la
+  // subordinada. Ratón (tocar coloca; tocar una colocada la devuelve), teclado
+  // (escribir las primeras letras la coloca, ⌫ quita la última, Intro comprueba)
+  // y mando (cruceta + A colocan; LB quita la última, X pista, Y vacía o «otra vez
+  // más tarde», RB escuchar, View cierra). Sin notas ni recuentos.
+  const ORDER_AGAIN_GAP = 4;
+  function orderItems(scope) {
+    const m = getModel();
+    const seen = c => c.known || (m.states.get(c.id) && m.states.get(c.id).phase !== 'new');
+    const all = K.orderPool(m.all);
+    const mine = K.orderPool(m.all.filter(seen));
+    return { all, mine, items: scope === 'all' || mine.length < 5 ? all : mine };
+  }
+  async function openOrder() {
+    const scope = store().settings.orderScope === 'all' ? 'all' : 'mine';
+    const pool = orderItems(scope);
+    if (!pool.all.length) {
+      openSheet('Ordenar la frase', '<p class="dk-muted">Aún no hay frases. Salen de «Más ejemplos» de tus tarjetas (líneas «alemán | español»).</p>', 'dk-sheet-order');
+      return;
+    }
+    os = { scope, sets: K.orderLowerSet(pool.all), queue: shuffle(pool.items), item: null };
+    openSheet('Ordenar la frase', '', 'dk-sheet-order');
+    nextOrder();
+    if (!(await ensureSession('order'))) toast('El tiempo de esta sesión se cuenta en la otra pestaña.');
+  }
+  function endOrder() {
+    os = null;
+    try { clearTimeout(speakTimer); speakTimer = null; stopKeepAlive(); root.speechSynthesis && root.speechSynthesis.cancel(); } catch (e) {}
+    const s = current();
+    if (s && s.mode === 'order') finishSession(); else flush();
+  }
+  function nextOrder() {
+    if (!os) return;
+    if (!os.queue.length) os.queue = shuffle(orderItems(os.scope).items);
+    os.item = os.queue.shift();
+    const { words, end } = K.orderItem(os.item.de, os.sets);
+    os.ref = words; os.end = end;
+    // Cada ficha con su número (las palabras repetidas son intercambiables).
+    let tiles = words.map((w, i) => ({ i, w }));
+    for (let n = 0; n < 6; n++) { tiles = shuffle(tiles); if (tiles.some((t, k) => t.w.toLowerCase() !== words[k].toLowerCase())) break; }
+    os.tiles = tiles; os.placed = []; os.result = null; os.typed = ''; os.hinted = false;
+    paintOrder({ focus: 'pool' });
+  }
+  const orderWordsNow = () => os.placed.map(i => os.tiles.find(t => t.i === i).w);
+  function paintOrder({ focus = null, index = 0 } = {}) {
+    const body = $('dkSheetBody');
+    if (!os || !os.item || !body) return;
+    const it = os.item, r = os.result;
+    const card = store().cards.find(c => c.id === it.cardId);
+    const prompt = '<p class="dk-ord-es" lang="es">' + esc(it.es) + '</p>';
+    if (!r) {
+      const free = os.tiles.filter(t => !os.placed.includes(t.i));
+      const typed = os.typed ? os.typed.toLowerCase() : '';
+      const line = os.placed.map((i, k) => '<button type="button" class="dk-ord-chip is-placed" data-dk="order-unplace" data-k="' + k + '" lang="de" aria-label="Quitar ' + esc(os.tiles.find(t => t.i === i).w) + '">' + esc(os.tiles.find(t => t.i === i).w) + '</button>').join('');
+      body.innerHTML = prompt +
+        '<div class="dk-ord-line' + (os.placed.length ? '' : ' is-empty') + '" aria-label="Tu frase">' + (line || '<span class="dk-ord-ph">Toca las palabras en orden</span>') + (os.end && os.placed.length ? '<span class="dk-ord-end" aria-hidden="true">' + esc(os.end) + '</span>' : '') + '</div>' +
+        '<div class="dk-ord-pool" aria-label="Palabras">' + free.map(t => '<button type="button" class="dk-ord-chip' + (typed && t.w.toLowerCase().startsWith(typed) ? ' is-match' : '') + '" data-dk="order-place" data-i="' + t.i + '" lang="de">' + esc(t.w) + '</button>').join('') + '</div>' +
+        '<div class="dk-sheet-actions"><button type="button" data-dk="order-hint">Pista<kbd class="dk-pad-key">X</kbd></button>' +
+          (os.placed.length ? '<button type="button" data-dk="order-clear">Empezar de nuevo<kbd class="dk-pad-key">Y</kbd></button>' : '') + '<span class="dk-grow"></span>' +
+          '<button type="button" class="dk-primary" data-dk="order-check"' + (free.length ? ' disabled' : '') + '>Comprobar <kbd>Intro</kbd></button></div>' +
+        '<p class="dk-ord-keys">Escribe el principio de una palabra para colocarla · ⌫ quita la última · LB en el mando</p>';
+      const pool = [...body.querySelectorAll('.dk-ord-pool .dk-ord-chip')];
+      const want = focus === 'pool' ? (pool[Math.min(index, pool.length - 1)] || body.querySelector('[data-dk="order-check"]:not([disabled])')) : null;
+      if (want && (padRecently() || !matchMedia('(pointer: coarse)').matches)) want.focus();
+      return;
+    }
+    const v = { ok: ['is-ok', 'Bien', r.alt ? 'Es el orden que guardaste como válido.' : 'Así es.'],
+      close: ['is-close', 'Casi', 'Una palabra en otro sitio: mira la marcada.'],
+      off: ['is-off', 'Compara', 'Mira dónde va cada palabra en la frase de abajo.'] }[r.level];
+    body.innerHTML = prompt +
+      '<div class="dk-listen-verdict ' + v[0] + '" role="status"><b>' + v[1] + '</b><span>' + v[2] + '</span></div>' +
+      (r.level === 'ok' ? '' : '<p class="dk-listen-line"><small>Tú</small><span class="dk-verify-words" lang="de">' + r.answer.map(x => '<span class="dk-w is-' + (x.st === 'ok' ? 'ok' : 'order') + '">' + esc(x.w) + '</span>').join(' ') + '</span></p>') +
+      '<p class="dk-listen-line"><small>La frase</small><span class="dk-ord-de" lang="de"><button type="button" class="dk-speak" data-dk="order-speak" aria-label="Escuchar">' + speakerIcon + '</button>' + esc(it.de) + '</span></p>' +
+      (r.level !== 'ok' && card ? '<p class="dk-listen-accept"><button type="button" class="dk-accept" data-dk="order-accept">Mi orden también vale</button></p>' : '') +
+      (card ? '<p class="dk-listen-card"><span>' + esc(card.kind === 'cloze' ? K.plainCloze(card.front, card.ord, true) : card.front) + '</span> · <b lang="de">' + esc(card.back) + '</b></p>' : '') +
+      '<div class="dk-sheet-actions"><button type="button" data-dk="order-again"' + (r.level === 'off' ? ' class="dk-primary"' : '') + '>Otra vez más tarde<kbd class="dk-pad-key">Y</kbd></button><span class="dk-grow"></span>' +
+        '<button type="button" data-dk="order-next"' + (r.level === 'off' ? '' : ' class="dk-primary"') + '>Siguiente <kbd>Intro</kbd></button></div>' +
+      '<label class="dk-listen-scope"><input type="checkbox" id="dkOrderAll"' + (os.scope === 'all' ? ' checked' : '') + '> Incluir frases de tarjetas que aún no he visto</label>';
+    const next = body.querySelector('.dk-sheet-actions .dk-primary');
+    if (next) next.focus();
+  }
+  const padRecently = () => padAt && Date.now() - padAt < 60000;
+  function placeOrder(i) {
+    if (!os || os.result || os.placed.includes(i)) return;
+    const free = os.tiles.filter(t => !os.placed.includes(t.i));
+    const index = free.findIndex(t => t.i === i);
+    os.placed.push(i); os.typed = '';
+    paintOrder({ focus: 'pool', index });
+  }
+  function unplaceOrder(k) {
+    if (!os || os.result || k < 0 || k >= os.placed.length) return;
+    os.placed.splice(k, 1); os.typed = '';
+    paintOrder({ focus: 'pool' });
+  }
+  function hintOrder() {
+    if (!os || os.result) return;
+    const h = K.orderHint(orderWordsNow(), os.ref);
+    if (!h.next) return;
+    os.placed = os.placed.slice(0, h.keep);
+    const t = os.tiles.find(x => !os.placed.includes(x.i) && x.w.toLowerCase() === h.next.toLowerCase());
+    if (t) os.placed.push(t.i);
+    os.hinted = true; os.typed = '';
+    paintOrder({ focus: 'pool' });
+  }
+  function checkOrderNow() {
+    if (!os || os.result || os.placed.length < os.tiles.length) return;
+    resumeIfPaused();
+    const card = store().cards.find(c => c.id === os.item.cardId);
+    os.result = K.checkOrder(orderWordsNow(), os.ref, K.orderAlts(card, os.item.de));
+    paintOrder();
+    speak(os.item.de);
+  }
+  function acceptOrder() {
+    const card = store().cards.find(c => c.id === os.item.cardId);
+    if (!card || !os.result) return;
+    card.acceptOrder = K.addOrderAlt(card, os.item.de, orderWordsNow());
+    card.updatedAt = Date.now();
+    invalidate(); touch(); flush();
+    os.result = K.checkOrder(orderWordsNow(), os.ref, K.orderAlts(card, os.item.de));
+    paintOrder();
+    toast('Guardado: este orden también vale');
+  }
+  function onOrderClick(act, b) {
+    if (!os || !os.item) return false;
+    resumeIfPaused();
+    if (act === 'order-place') { placeOrder(Number(b.dataset.i)); return true; }
+    if (act === 'order-unplace') { unplaceOrder(Number(b.dataset.k)); return true; }
+    if (act === 'order-hint') { hintOrder(); return true; }
+    if (act === 'order-clear') { os.placed = []; os.typed = ''; paintOrder({ focus: 'pool' }); return true; }
+    if (act === 'order-check') { checkOrderNow(); return true; }
+    if (act === 'order-speak') { speak(os.item.de); return true; }
+    if (act === 'order-accept') { acceptOrder(); return true; }
+    if (act === 'order-next') { nextOrder(); return true; }
+    if (act === 'order-again') { os.queue.splice(Math.min(ORDER_AGAIN_GAP, os.queue.length), 0, os.item); nextOrder(); return true; }
+    return false;
+  }
+  // Teclado: las primeras letras colocan la palabra (si varias empiezan igual,
+  // se marcan y una letra más decide; Espacio coloca la primera marcada).
+  let orderTypedTimer = null;
+  function onOrderKey(e) {
+    if (!os || !os.item || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return false;
+    if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return false;
+    const k = e.key;
+    if (os.result) {
+      if (k === 'r' || k === 'R') { e.preventDefault(); speak(os.item.de); return true; }
+      return false;
+    }
+    if (k === 'Backspace') { e.preventDefault(); if (os.typed) { os.typed = ''; paintOrder({ focus: 'pool' }); } else unplaceOrder(os.placed.length - 1); return true; }
+    if (k === 'Enter' && os.placed.length === os.tiles.length) { e.preventDefault(); checkOrderNow(); return true; }
+    if (k === 'ArrowLeft' || k === 'ArrowRight') {
+      const chips = [...doc.querySelectorAll('#dkSheetBody .dk-ord-chip')];
+      const at = chips.indexOf(doc.activeElement);
+      const to = chips[at < 0 ? 0 : Math.max(0, Math.min(chips.length - 1, at + (k === 'ArrowLeft' ? -1 : 1)))];
+      e.preventDefault(); if (to) to.focus(); return true;
+    }
+    const free = os.tiles.filter(t => !os.placed.includes(t.i));
+    if (k === ' ' && os.typed) {
+      const t = free.find(x => x.w.toLowerCase() === os.typed) || free.find(x => x.w.toLowerCase().startsWith(os.typed));
+      e.preventDefault(); if (t) placeOrder(t.i); return true;
+    }
+    if (k.length !== 1 || !/[\p{L}\p{N}]/u.test(k)) return false;
+    e.preventDefault();
+    const fold = s => s.toLowerCase();
+    let typed = os.typed + fold(k);
+    let match = free.filter(t => fold(t.w).startsWith(typed));
+    if (!match.length) { typed = fold(k); match = free.filter(t => fold(t.w).startsWith(typed)); }
+    clearTimeout(orderTypedTimer);
+    if (!match.length) { os.typed = ''; paintOrder({ focus: 'pool' }); return true; }
+    const words = new Set(match.map(t => fold(t.w)));
+    if (words.size === 1) { placeOrder(match[0].i); return true; }
+    os.typed = typed;
+    paintOrder({ focus: 'pool', index: free.indexOf(match[0]) });
+    orderTypedTimer = setTimeout(() => { if (os && os.typed === typed && !os.result) { os.typed = ''; paintOrder({ focus: 'pool' }); } }, 2500);
+    return true;
+  }
+  function orderPad(btn) {
+    padAt = Date.now();
+    if (btn === 'back') { closeSheet(); return true; }
+    if (btn === 'rb') { if (os.result) speak(os.item.de); return true; }
+    if (os.result) {
+      if (btn === 'y') { onOrderClick('order-again'); return true; }
+      return false;
+    }
+    if (btn === 'lb') { unplaceOrder(os.placed.length - 1); return true; }
+    if (btn === 'x') { hintOrder(); return true; }
+    if (btn === 'y') { onOrderClick('order-clear'); return true; }
+    return false;
+  }
+  function setOrderScope(all) {
+    if (!os) return;
+    const s = store();
+    s.settings.orderScope = all ? 'all' : 'mine';
+    s.settings.updatedAt = new Date().toISOString();
+    invalidate(); touch();
+    os.scope = s.settings.orderScope;
+    os.queue = shuffle(orderItems(os.scope).items.filter(x => x.id !== os.item.id));
   }
 
   function deckOptions(selected) {
@@ -1268,6 +1474,7 @@
     const act = b.dataset.dk, id = b.dataset.id;
     if (act === 'speak-text') return speak(b.dataset.text);
     if (act.startsWith('listen-') && onListenClick(act)) return;
+    if (act.startsWith('order-') && onOrderClick(act, b)) return;
     if (act === 'sheet-close' || act === 'import-cancel') { if (act === 'import-cancel') { pendingImport = null; const out = $('dkImportPreview'); if (out) out.innerHTML = ''; return; } return closeSheet(); }
     if (act === 'paste-preview') {
       const text = ($('dkPaste') || {}).value || '';
@@ -1349,6 +1556,7 @@
     }
     if (e.target.id === 'dkReverse' && pendingImport) showImportPreview(pendingImport.parsed);
     if (e.target.id === 'dkListenAll') setListenScope(e.target.checked);
+    if (e.target.id === 'dkOrderAll') setOrderScope(e.target.checked);
   }
 
   // ---------- Pantalla de Alemán ----------
@@ -1409,7 +1617,8 @@
         '<button type="button" data-dk="stats"><span aria-hidden="true">▦</span>Progreso</button>' +
         '<button type="button" data-dk="settings"><span aria-hidden="true">⚙</span>Ajustes</button>' +
       '</nav>' + decks +
-      '<div class="dk-side">' + (m.all.length ? '<button type="button" class="dk-side-card dk-listen-entry" data-dk="listen"><span class="dk-eyebrow">Escuchar y traducir</span><b>¿Qué significa?</b><small>Oyes una frase de tus ejemplos, la escribes en alemán y dices qué significa.</small></button>' : '') + (s && s.mode === 'free' ? '' :
+      '<div class="dk-side">' + (m.all.length ? '<button type="button" class="dk-side-card dk-listen-entry" data-dk="listen"><span class="dk-eyebrow">Escuchar y traducir</span><b>¿Qué significa?</b><small>Oyes una frase de tus ejemplos, la escribes en alemán y dices qué significa.</small></button>' +
+        '<button type="button" class="dk-side-card dk-order-entry" data-dk="order"><span class="dk-eyebrow">Ordenar la frase</span><b>¿Dónde va el verbo?</b><small>Las palabras de una de tus frases, desordenadas: ponlas en orden.</small></button>' : '') + (s && s.mode === 'free' ? '' :
         '<button type="button" class="dk-side-card" data-dk="free"><span class="dk-eyebrow">Estudio libre</span><b>Fuera de las tarjetas</b><small>Fichas, escuchar o hablar: el tiempo también cuenta.</small></button>') +
         hucha() + '</div>';
   }
@@ -1427,6 +1636,7 @@
     if (act === 'browse') return openBrowse('');
     if (act === 'stats') return openStats();
     if (act === 'listen') return openListen();
+    if (act === 'order') return openOrder();
     if (act === 'settings') return openSettings();
     if (act === 'deck-menu') return openDeckMenu(id);
     if (act === 'premios') { if (typeof root.openPremios === 'function') root.openPremios(); return; }
@@ -1465,6 +1675,7 @@
       '</button>' +
       (sm.cards ? '<div class="dk-hoy-more">' +
                 '<button type="button" onclick="GermanStudy.listen()">Escuchar y traducir</button>' +
+        '<button type="button" onclick="GermanStudy.order()">Ordenar frases</button>' +
         '<button type="button" onclick="GermanStudy.free()">' + (free ? 'Estudio libre en marcha' : 'Estudio libre') + '</button>' +
         '<button type="button" onclick="GermanStudy.open()">Mazos ›</button>' +
       '</div>' : '') +
@@ -1527,6 +1738,7 @@
     open: () => root.showView('deutsch'),
     review: deckKey => openReview(deckKey || null),
     listen: () => { root.showView('deutsch'); return openListen(); },
+    order: () => { root.showView('deutsch'); return openOrder(); },
     typingDelay,
     studyMore: () => studyMore(),
     free: () => { root.showView('deutsch'); return ensureSession('free').then(ok => { if (!ok) message('Hay una sesión de alemán abierta en otra pestaña.'); paint(); }); },

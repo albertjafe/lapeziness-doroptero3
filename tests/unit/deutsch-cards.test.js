@@ -478,3 +478,52 @@ describe('Deutsch route for new cards (newRoute)', () => {
     expect(C.next(cards, states, {}).card.id).toBe(cards[0].id);
   });
 });
+
+describe('Deutsch order the sentence', () => {
+  it('uses single sentences of 4–11 words, without dialogue, brackets or alternatives', () => {
+    expect(C.orderUsable('Ab und zu brauche ich eine Pause.')).toBe(true);
+    expect(C.orderUsable('Bis übermorgen!')).toBe(false);
+    expect(C.orderUsable('„Ich habe gewonnen!“ – „Tatsächlich?“')).toBe(false);
+    expect(C.orderUsable('Ich komme. Du bleibst hier.')).toBe(false);
+    expect(C.orderUsable('Ich nehme den Bus / die Bahn heute.')).toBe(false);
+    const pool = C.orderPool([{ id: 'a', more: 'Ich stehe jeden Tag früh auf. | Me levanto pronto cada día.\nBis bald! | ¡Hasta pronto!' }]);
+    expect(pool.map(x => x.de)).toEqual(['Ich stehe jeden Tag früh auf.']);
+  });
+
+  it('splits the words without punctuation and hides the capital of a first word that is not a noun', () => {
+    const items = [{ de: 'Als wir ankamen, war das Konzert schon vorbei.' }, { de: 'Trotzdem gehe ich heute ins Kino.' }, { de: 'Das Wetter ist schön, aber kalt.' }, { de: 'Gestern war das Wetter schlecht.' }];
+    const sets = C.orderLowerSet(items);
+    expect(C.orderItem(items[0].de, sets)).toEqual({ words: ['als', 'wir', 'ankamen', 'war', 'das', 'Konzert', 'schon', 'vorbei'], end: '.' });
+    expect(C.orderItem(items[1].de, sets).words[0]).toBe('trotzdem');
+    expect(C.orderItem('Wetter ist heute gut, sagt sie.', sets).words[0]).toBe('Wetter');
+    expect(C.orderItem('Kannst du mir bitte helfen?', sets)).toMatchObject({ end: '?' });
+  });
+
+  it('checks the order: exact, one word out of place, or compare; repeated words are interchangeable', () => {
+    const ref = ['trotzdem', 'gehe', 'ich', 'heute', 'ins', 'Kino'];
+    expect(C.checkOrder(['Trotzdem', 'gehe', 'ich', 'heute', 'ins', 'Kino'], ref)).toMatchObject({ level: 'ok', exact: true });
+    const close = C.checkOrder(['trotzdem', 'ich', 'gehe', 'heute', 'ins', 'Kino'], ref);
+    expect(close.level).toBe('close');
+    expect(close.answer.filter(x => x.st !== 'ok')).toHaveLength(1);
+    expect(C.checkOrder(['ich', 'heute', 'Kino', 'ins', 'gehe', 'trotzdem'], ref).level).toBe('off');
+    expect(C.checkOrder(['die', 'Frau', 'sieht', 'die', 'Katze'], ['die', 'Frau', 'sieht', 'die', 'Katze']).level).toBe('ok');
+  });
+
+  it('«Mi orden también vale» is kept per sentence and accepted next time', () => {
+    const de = 'Ab und zu brauche ich eine Pause.';
+    const mine = ['ich', 'brauche', 'ab', 'und', 'zu', 'eine', 'Pause'];
+    const card = { acceptOrder: C.addOrderAlt({}, de, mine) };
+    expect(card.acceptOrder).toBe(de + ' | ich brauche ab und zu eine Pause');
+    expect(C.addOrderAlt(card, de, mine)).toBe(card.acceptOrder);
+    const alts = C.orderAlts(card, de);
+    expect(C.checkOrder(mine, C.orderItem(de).words, alts)).toMatchObject({ level: 'ok', alt: true });
+    expect(C.orderAlts(card, 'Otra frase.')).toEqual([]);
+  });
+
+  it('a hint keeps the right beginning and gives the next word', () => {
+    const ref = ['ich', 'stehe', 'jeden', 'Tag', 'früh', 'auf'];
+    expect(C.orderHint([], ref)).toEqual({ keep: 0, next: 'ich' });
+    expect(C.orderHint(['ich', 'stehe', 'auf'], ref)).toEqual({ keep: 2, next: 'jeden' });
+    expect(C.orderHint(ref, ref)).toEqual({ keep: 6, next: null });
+  });
+});

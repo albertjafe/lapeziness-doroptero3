@@ -577,6 +577,92 @@
     return { level, score, exact, answer: ans.map(t => ({ w: t.w, ok: t.ok })), reference: ref.map(t => ({ w: t.w, ok: t.ok })) };
   }
 
+  // ---------- Ordenar la frase ----------
+  // Las palabras de una de tus frases («alemán | español») salen desordenadas y
+  // se colocan en orden: verbo en segunda posición, inversión tras trotzdem o
+  // dagegen, prefijo separable al final, verbo al final de la subordinada.
+  // Se compara sin puntuación ni mayúsculas (la primera palabra se enseña en
+  // minúscula si no es sustantivo, para que no delate el principio).
+  const ORDER_MIN = 4, ORDER_MAX = 11;
+  const ORDER_LOWER = new Set(('ich du er sie es wir ihr man der die das den dem des ein eine einen einem einer kein keine mein meine dein deine sein seine ' +
+    'unser unsere euer eure ihr ihre dieser diese dieses jeder jede jedes alle alles viele wie was wer wo wann warum wohin woher welche welcher welches ' +
+    'ist bin bist sind seid war waren hat habe hast haben hatte hatten wird werde wirst werden kann kannst können muss musst müssen soll sollst sollen ' +
+    'will willst wollen darf darfst dürfen möchte möchtest möchten mag gibt geht gehe komm kommt komme mach macht mache ' +
+    'heute gestern morgen jetzt dann danach später früher oft immer nie manchmal ab hier dort da trotzdem deshalb deswegen darum dagegen stattdessen ' +
+    'außerdem leider zum zur im am beim vom ins ans in an auf mit nach bei von zu aus für ohne um seit vor als wenn weil dass ob obwohl damit nachdem bevor ' +
+    'während bis und aber oder denn sondern doch nur auch noch schon sehr so zuerst endlich vielleicht natürlich eigentlich hoffentlich bitte nein ja ' +
+    'kein wann gern gerne letzte letzten letztes nächste nächsten nächstes').split(' '));
+  function orderSplit(de) {
+    const raw = String(de || '').normalize('NFC').trim();
+    const end = (/[.!?]+$/.exec(raw) || [''])[0].slice(-1);
+    const words = raw.replace(/[.!?]+$/, '').split(/\s+/).map(w => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')).filter(Boolean);
+    return { words, end };
+  }
+  // Una frase sirve si es una sola oración sin diálogo, paréntesis ni alternativas.
+  function orderUsable(de) {
+    const raw = String(de || '').trim();
+    if (/[„“"«»–—()\/;:…]|\.\.\./.test(raw)) return false;
+    if (/[.!?]\s+\S/.test(raw)) return false;
+    const n = orderSplit(raw).words.length;
+    return n >= ORDER_MIN && n <= ORDER_MAX;
+  }
+  function orderPool(cards) { return listenPool(cards).filter(x => orderUsable(x.de)); }
+  // Palabras que aparecen en minúscula dentro de alguna frase: si una frase
+  // empieza por una de ellas, se enseña en minúscula.
+  function orderLowerSet(items) {
+    const lower = new Set(), upper = new Set();
+    for (const it of items || []) orderSplit(it.de).words.slice(1).forEach(w => (w[0] === w[0].toLowerCase() ? lower : upper).add(w.toLowerCase()));
+    return { lower, upper };
+  }
+  function orderItem(de, sets) {
+    const { words, end } = orderSplit(de);
+    const first = words[0] || '', low = first.toLowerCase();
+    const s = sets || { lower: new Set(), upper: new Set() };
+    const noun = s.upper.has(low) && !s.lower.has(low);
+    if (first && first !== low && !noun && (s.lower.has(low) || ORDER_LOWER.has(low))) words[0] = low;
+    return { words, end };
+  }
+  const orderKey = w => String(w || '').toLowerCase();
+  // Las alternativas que guardaste: `acceptOrder`, líneas «frase | tu orden».
+  function orderAlts(card, de) {
+    const key = String(de || '').trim().toLowerCase();
+    return parseExamples(card && card.acceptOrder).filter(e => e.es && e.de.toLowerCase() === key).map(e => e.es);
+  }
+  function addOrderAlt(card, de, words) {
+    const line = String(de || '').trim() + ' | ' + (words || []).join(' ');
+    const list = String(card && card.acceptOrder || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    if (!list.includes(line)) list.push(line);
+    return list.join('\n');
+  }
+  // answer: palabras en el orden elegido; ref: las de la frase. Devuelve el
+  // nivel (ok / close / off) y, por palabra, si está en su sitio (ok) o no (moved).
+  function checkOrder(answer, ref, alts) {
+    const A = (answer || []).map(orderKey), R = (ref || []).map(orderKey);
+    const same = (x, y) => x.length === y.length && x.every((w, i) => w === y[i]);
+    if (same(A, R)) return { level: 'ok', exact: true, answer: answer.map(w => ({ w, st: 'ok' })) };
+    for (const alt of alts || []) {
+      const altWords = orderSplit(alt).words.map(orderKey);
+      if (same(A, altWords)) return { level: 'ok', exact: false, alt: true, answer: answer.map(w => ({ w, st: 'ok' })) };
+    }
+    const n = A.length, m = R.length;
+    const L = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = A[i] === R[j] ? 1 + L[i + 1][j + 1] : Math.max(L[i + 1][j], L[i][j + 1]);
+    const st = new Array(n).fill('moved');
+    for (let i = 0, j = 0; i < n && j < m;) {
+      if (A[i] === R[j]) { st[i] = 'ok'; i++; j++; } else if (L[i + 1][j] >= L[i][j + 1]) i++; else j++;
+    }
+    const moved = st.filter(x => x !== 'ok').length;
+    const level = moved <= 1 || (m >= 8 && moved <= 2) ? 'close' : 'off';
+    return { level, exact: false, answer: answer.map((w, i) => ({ w, st: st[i] })) };
+  }
+  // Pista: cuántas palabras del principio ya están bien y cuál va después.
+  function orderHint(answer, ref) {
+    const A = (answer || []).map(orderKey), R = (ref || []).map(orderKey);
+    let k = 0;
+    while (k < A.length && k < R.length && A[k] === R[k]) k++;
+    return { keep: k, next: k < R.length ? ref[k] : null };
+  }
+
   // Frases para escribir (alemán): se comprueban palabra a palabra con
   // mayúsculas (los sustantivos), orden, erratas y Umlaut, aceptando algunas
   // equivalencias y las respuestas que guardes en la tarjeta (`accept`, una
@@ -933,5 +1019,6 @@
     splitRows, parseText, parsePack, insert, exportText, parseExamples, examplesText, cardExtras,
     listenPool, checkTranslation, listenAlts, addListenAlt, checkDictation, isTypeCard, checkGerman, checkCard, backVariants, suggestGrade,
     cardType, cardDifficulty, deckLevel, newRoute,
+    orderSplit, orderUsable, orderPool, orderLowerSet, orderItem, orderAlts, addOrderAlt, checkOrder, orderHint,
   };
 });
