@@ -131,7 +131,7 @@
     // Repasando con el mando: guardar o sincronizar el documento entero bloquea ~0,5 s y una
     // pulsación corta en ese rato se pierde (el navegador solo da el estado del mando, no un
     // historial). Se espera a 15 s sin tocar el mando; al cerrar el repaso se guarda.
-    if ((reviewOpen() || os) && padAt) return Math.max(0, 15000 - (Date.now() - padAt));
+    if ((reviewOpen() || os || cs) && padAt) return Math.max(0, 15000 - (Date.now() - padAt));
     return 0;
   }
   function touch() {
@@ -141,7 +141,7 @@
     // abierto se guarda cada 5 min; siempre al cerrarlo y al cambiar de app.
     // «Escuchar y traducir» cuenta como repaso: antes se guardaba cada 30 s y,
     // con un documento de ~6 MB, cada guardado congelaba ~0,5 s lo que escribías.
-    if (!flushTimer) flushTimer = setTimeout(idleFlush, reviewOpen() || ls || os ? 300000 : 30000);
+    if (!flushTimer) flushTimer = setTimeout(idleFlush, reviewOpen() || ls || os || cs ? 300000 : 30000);
   }
   function idleFlush() {
     flushTimer = null;
@@ -232,7 +232,7 @@
     if (!s) {
       const goal = activeGoal();
       s = T.create({ id: uid(), deviceId, goalId: goal ? goal.id : null, queue: [] });
-      s.mode = mode; s.activity = mode === 'free' ? 'free-study' : mode === 'listen' ? 'listen' : mode === 'order' ? 'order' : 'cards';
+      s.mode = mode; s.activity = mode === 'free' ? 'free-study' : mode === 'listen' ? 'listen' : mode === 'order' ? 'order' : mode === 'cases' ? 'cases' : 'cards';
       study().sessions.push(s);
     }
     activeId = s.id;
@@ -696,6 +696,7 @@
     if (sheetOpen()) {
       if (ls && ls.item && (btn === 'rb' || btn === 'x')) { onListenClick('listen-play'); return true; }
       if (os && os.item) return orderPad(btn);
+      if (cs && cs.item) return casePad(btn);
       return false;
     }
     if (!reviewOpen()) return false;
@@ -741,6 +742,7 @@
       el.addEventListener('keydown', e => {
         if (e.key === 'Escape') { e.stopPropagation(); closeSheet(); return; }
         if (os && onOrderKey(e)) return;
+        if (cs && onCaseKey(e)) return;
         // Volver a escuchar sin soltar la caja: Ctrl+Espacio (con Mayús, más despacio); fuera de las cajas, R.
         if (ls && ls.item && !e.isComposing && ((e.ctrlKey && (e.code === 'Space' || e.key === ' ')) || ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && !e.altKey && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)))) {
           e.preventDefault(); onListenClick(e.shiftKey ? 'listen-slow' : 'listen-play'); return;
@@ -772,6 +774,7 @@
     pendingImport = null;
     if (ls) endListen();
     if (os) endOrder();
+    if (cs) endCases();
     if (reviewOpen()) paintReview(); else paint();
   }
 
@@ -1146,6 +1149,150 @@
     os.queue = shuffle(orderItems(os.scope).items.filter(x => x.id !== os.item.id));
   }
 
+  // ---------- El artículo y el caso ----------
+  // En tus frases se tapan los artículos (der/den/dem, ein/einen/einem, mein/kein…)
+  // y la terminación del adjetivo que va detrás; eliges la forma y se explica por
+  // qué (DeutschCore.caseItem). Cada hueco se corrige al momento, con su porqué.
+  // Ratón (tocar), teclado (1–6, ← → e Intro) y mando (cruceta + A; Y «Otra vez
+  // más tarde», RB escuchar, View cierra). Sin notas ni recuentos.
+  let cs = null;
+  const CASE_AGAIN_GAP = 4;
+  function caseItems(scope) {
+    const m = getModel();
+    const seen = c => c.known || (m.states.get(c.id) && m.states.get(c.id).phase !== 'new');
+    const lex = K.caseLexicon(m.all, K.listenPool(m.all));
+    const all = K.casePool(m.all, lex);
+    const seenIds = new Set(m.all.filter(seen).map(c => c.id));
+    const mine = all.filter(x => seenIds.has(x.cardId));
+    return { lex, all, mine, items: scope === 'all' || mine.length < 5 ? all : mine };
+  }
+  async function openCases() {
+    const scope = store().settings.caseScope === 'all' ? 'all' : 'mine';
+    const pool = caseItems(scope);
+    if (!pool.all.length) {
+      openSheet('El artículo y el caso', '<p class="dk-muted">Aún no hay frases con artículos. Salen de «Más ejemplos» de tus tarjetas (líneas «alemán | español»).</p>', 'dk-sheet-case');
+      return;
+    }
+    cs = { scope, lex: pool.lex, queue: shuffle(pool.items), item: null };
+    openSheet('El artículo y el caso', '', 'dk-sheet-case');
+    nextCase();
+    if (!(await ensureSession('cases'))) toast('El tiempo de esta sesión se cuenta en la otra pestaña.');
+  }
+  function endCases() {
+    cs = null;
+    try { clearTimeout(speakTimer); speakTimer = null; stopKeepAlive(); root.speechSynthesis && root.speechSynthesis.cancel(); } catch (e) {}
+    const s = current();
+    if (s && s.mode === 'cases') finishSession(); else flush();
+  }
+  function nextCase() {
+    if (!cs) return;
+    for (let n = 0; n < 3; n++) {
+      if (!cs.queue.length) cs.queue = shuffle(caseItems(cs.scope).items);
+      cs.item = cs.queue.shift();
+      cs.parsed = cs.item && K.caseItem(cs.item.de, cs.lex);
+      if (cs.parsed) break;
+    }
+    cs.picks = []; cs.spoken = false;
+    paintCase({ focus: true });
+  }
+  const caseDone = () => cs && cs.parsed && cs.picks.length >= cs.parsed.gaps.length;
+  function caseSentenceHtml() {
+    const { parts, words, gaps } = cs.parsed;
+    const at = cs.picks.length;
+    const byWord = new Map(gaps.map((g, k) => [g.wi, k]));
+    return parts.map(p => {
+      if (typeof p === 'string') return esc(p);
+      const k = byWord.get(p.w);
+      if (k === undefined) return esc(words[p.w]);
+      const g = gaps[k], stem = g.kind === 'adj' ? esc(g.stem) : '';
+      if (k < at) {
+        const ok = K.caseSame(cs.picks[k], g.answer);
+        const shown = g.kind === 'adj' ? stem + '<span class="dk-case-end">' + esc(g.answer) + '</span>' : esc(g.answer);
+        return '<span class="dk-case-gap ' + (ok ? 'is-ok' : 'is-wrong') + '">' + (ok ? '' : '<s>' + (g.kind === 'adj' ? stem : '') + esc(cs.picks[k]) + '</s> ') + shown + '</span>';
+      }
+      if (g.kind === 'adj') return '<span class="dk-case-adj">' + stem + '<span class="dk-case-gap is-end ' + (k === at ? 'is-active' : 'is-todo') + '" aria-label="terminación por elegir">__</span></span>';
+      return '<span class="dk-case-gap ' + (k === at ? 'is-active' : 'is-todo') + '" aria-label="' + (k === at ? 'hueco por elegir' : 'hueco') + '">___</span>';
+    }).join('');
+  }
+  function paintCase({ focus = false } = {}) {
+    const body = $('dkSheetBody');
+    if (!cs || !cs.item || !cs.parsed || !body) return;
+    const { gaps } = cs.parsed, at = cs.picks.length, done = caseDone();
+    const why = gaps.slice(0, at).map((g, k) => {
+      const ok = K.caseSame(cs.picks[k], g.answer);
+      const label = g.kind === 'adj' ? g.stem + g.answer + ' ' + g.noun : g.answer + ' ' + (g.noun || '');
+      return '<li class="' + (ok ? 'is-ok' : 'is-wrong') + '"><b lang="de">' + esc(label) + '</b>' + (ok ? '' : ' <small>(no ' + esc(g.kind === 'adj' ? '-' + cs.picks[k] : cs.picks[k]) + ')</small>') + '<span>' + esc(g.reason) + '</span></li>';
+    }).reverse().join('');
+    let html = '<p class="dk-ord-es" lang="es">' + esc(cs.item.es) + '</p>' +
+      '<p class="dk-case-de" lang="de">' + (done ? '<button type="button" class="dk-speak" data-dk="case-speak" aria-label="Escuchar">' + speakerIcon + '</button>' : '') + caseSentenceHtml() + '</p>';
+    if (!done) {
+      const g = gaps[at];
+      html += '<div class="dk-case-opts" role="group" aria-label="Elige">' + g.options.map((o, i) =>
+        '<button type="button" class="dk-ord-chip dk-case-opt" data-dk="case-pick" data-v="' + esc(o) + '" lang="de">' + (g.kind === 'adj' ? '<span class="dk-case-stem">' + esc(g.stem) + '</span>-' : '') + esc(o) + '<kbd>' + (i + 1) + '</kbd></button>').join('') + '</div>' +
+        '<p class="dk-ord-keys">' + (g.kind === 'adj' ? 'La terminación del adjetivo' : '¿Qué artículo va?') + ' · teclas 1–' + g.options.length + '</p>';
+    } else {
+      html += '<div class="dk-sheet-actions"><button type="button" data-dk="case-again">Otra vez más tarde<kbd class="dk-pad-key">Y</kbd></button><span class="dk-grow"></span>' +
+        '<button type="button" class="dk-primary" data-dk="case-next">Siguiente <kbd>Intro</kbd></button></div>';
+    }
+    html += (why ? '<ul class="dk-case-why">' + why + '</ul>' : '');
+    if (done) html += '<label class="dk-listen-scope"><input type="checkbox" id="dkCaseAll"' + (cs.scope === 'all' ? ' checked' : '') + '> Incluir frases de tarjetas que aún no he visto</label>';
+    body.innerHTML = html;
+    if (done && !cs.spoken) { cs.spoken = true; speak(cs.item.de); }
+    if (focus || done) {
+      const want = done ? body.querySelector('[data-dk="case-next"]') : body.querySelector('.dk-case-opt');
+      if (want && (done || padRecently() || !matchMedia('(pointer: coarse)').matches)) want.focus();
+    }
+  }
+  function pickCase(v) {
+    if (!cs || !cs.parsed || caseDone()) return;
+    resumeIfPaused();
+    cs.picks.push(String(v));
+    paintCase({ focus: true });
+  }
+  function onCaseClick(act, b) {
+    if (!cs || !cs.item) return false;
+    resumeIfPaused();
+    if (act === 'case-pick') { pickCase(b.dataset.v); return true; }
+    if (act === 'case-speak') { speak(cs.item.de); return true; }
+    if (act === 'case-next') { nextCase(); return true; }
+    if (act === 'case-again') { cs.queue.splice(Math.min(CASE_AGAIN_GAP, cs.queue.length), 0, cs.item); nextCase(); return true; }
+    return false;
+  }
+  function onCaseKey(e) {
+    if (!cs || !cs.item || !cs.parsed || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return false;
+    if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return false;
+    const k = e.key;
+    if (caseDone()) {
+      if (k === 'r' || k === 'R') { e.preventDefault(); speak(cs.item.de); return true; }
+      return false;
+    }
+    const opts = cs.parsed.gaps[cs.picks.length].options;
+    if (/^[1-9]$/.test(k) && Number(k) <= opts.length) { e.preventDefault(); pickCase(opts[Number(k) - 1]); return true; }
+    if (k === 'ArrowLeft' || k === 'ArrowRight') {
+      const chips = [...doc.querySelectorAll('#dkSheetBody .dk-case-opt')];
+      const i = chips.indexOf(doc.activeElement);
+      const to = chips[i < 0 ? 0 : Math.max(0, Math.min(chips.length - 1, i + (k === 'ArrowLeft' ? -1 : 1)))];
+      e.preventDefault(); if (to) to.focus(); return true;
+    }
+    return false;
+  }
+  function casePad(btn) {
+    padAt = Date.now();
+    if (btn === 'back') { closeSheet(); return true; }
+    if (btn === 'rb') { if (caseDone()) speak(cs.item.de); return true; }
+    if (btn === 'y') { if (caseDone()) onCaseClick('case-again'); return true; }
+    return false;
+  }
+  function setCaseScope(all) {
+    if (!cs) return;
+    const s = store();
+    s.settings.caseScope = all ? 'all' : 'mine';
+    s.settings.updatedAt = new Date().toISOString();
+    invalidate(); touch();
+    cs.scope = s.settings.caseScope;
+    cs.queue = shuffle(caseItems(cs.scope).items.filter(x => x.id !== cs.item.id));
+  }
+
   function deckOptions(selected) {
     const m = getModel();
     const decks = [...m.decks.values()].sort((a, b) => a.name.localeCompare(b.name, 'de'));
@@ -1475,6 +1622,7 @@
     if (act === 'speak-text') return speak(b.dataset.text);
     if (act.startsWith('listen-') && onListenClick(act)) return;
     if (act.startsWith('order-') && onOrderClick(act, b)) return;
+    if (act.startsWith('case-') && onCaseClick(act, b)) return;
     if (act === 'sheet-close' || act === 'import-cancel') { if (act === 'import-cancel') { pendingImport = null; const out = $('dkImportPreview'); if (out) out.innerHTML = ''; return; } return closeSheet(); }
     if (act === 'paste-preview') {
       const text = ($('dkPaste') || {}).value || '';
@@ -1557,6 +1705,7 @@
     if (e.target.id === 'dkReverse' && pendingImport) showImportPreview(pendingImport.parsed);
     if (e.target.id === 'dkListenAll') setListenScope(e.target.checked);
     if (e.target.id === 'dkOrderAll') setOrderScope(e.target.checked);
+    if (e.target.id === 'dkCaseAll') setCaseScope(e.target.checked);
   }
 
   // ---------- Pantalla de Alemán ----------
@@ -1618,7 +1767,8 @@
         '<button type="button" data-dk="settings"><span aria-hidden="true">⚙</span>Ajustes</button>' +
       '</nav>' + decks +
       '<div class="dk-side">' + (m.all.length ? '<button type="button" class="dk-side-card dk-listen-entry" data-dk="listen"><span class="dk-eyebrow">Escuchar y traducir</span><b>¿Qué significa?</b><small>Oyes una frase de tus ejemplos, la escribes en alemán y dices qué significa.</small></button>' +
-        '<button type="button" class="dk-side-card dk-order-entry" data-dk="order"><span class="dk-eyebrow">Ordenar la frase</span><b>¿Dónde va el verbo?</b><small>Las palabras de una de tus frases, desordenadas: ponlas en orden.</small></button>' : '') + (s && s.mode === 'free' ? '' :
+        '<button type="button" class="dk-side-card dk-order-entry" data-dk="order"><span class="dk-eyebrow">Ordenar la frase</span><b>¿Dónde va el verbo?</b><small>Las palabras de una de tus frases, desordenadas: ponlas en orden.</small></button>' +
+        '<button type="button" class="dk-side-card dk-case-entry" data-dk="cases"><span class="dk-eyebrow">El artículo y el caso</span><b>¿der, den o dem?</b><small>En tus frases faltan los artículos: elige y mira por qué.</small></button>' : '') + (s && s.mode === 'free' ? '' :
         '<button type="button" class="dk-side-card" data-dk="free"><span class="dk-eyebrow">Estudio libre</span><b>Fuera de las tarjetas</b><small>Fichas, escuchar o hablar: el tiempo también cuenta.</small></button>') +
         hucha() + '</div>';
   }
@@ -1637,6 +1787,7 @@
     if (act === 'stats') return openStats();
     if (act === 'listen') return openListen();
     if (act === 'order') return openOrder();
+    if (act === 'cases') return openCases();
     if (act === 'settings') return openSettings();
     if (act === 'deck-menu') return openDeckMenu(id);
     if (act === 'premios') { if (typeof root.openPremios === 'function') root.openPremios(); return; }
@@ -1676,6 +1827,7 @@
       (sm.cards ? '<div class="dk-hoy-more">' +
                 '<button type="button" onclick="GermanStudy.listen()">Escuchar y traducir</button>' +
         '<button type="button" onclick="GermanStudy.order()">Ordenar frases</button>' +
+        '<button type="button" onclick="GermanStudy.cases()">der, den o dem</button>' +
         '<button type="button" onclick="GermanStudy.free()">' + (free ? 'Estudio libre en marcha' : 'Estudio libre') + '</button>' +
         '<button type="button" onclick="GermanStudy.open()">Mazos ›</button>' +
       '</div>' : '') +
@@ -1739,6 +1891,7 @@
     review: deckKey => openReview(deckKey || null),
     listen: () => { root.showView('deutsch'); return openListen(); },
     order: () => { root.showView('deutsch'); return openOrder(); },
+    cases: () => { root.showView('deutsch'); return openCases(); },
     typingDelay,
     studyMore: () => studyMore(),
     free: () => { root.showView('deutsch'); return ensureSession('free').then(ok => { if (!ok) message('Hay una sesión de alemán abierta en otra pestaña.'); paint(); }); },

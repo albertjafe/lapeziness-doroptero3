@@ -760,3 +760,63 @@ test('order the sentence: shuffled words from your examples, placed by mouse, ke
   await expect.poll(() => page.evaluate(() => db.germanStudy.sessions.filter(s => s.mode === 'order' && s.endedAt).length)).toBe(1);
   expect(errors).toEqual([]);
 });
+
+test('article and case: gaps in your sentences, the reason for each, by mouse, keyboard or gamepad', async ({ page }) => {
+  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  await page.setViewportSize({ width: 1366, height: 860 });
+  await page.addInitScript(() => {
+    window.__spoken = [];
+    const fake = { speak: u => window.__spoken.push(u.text), cancel() {}, getVoices: () => [], addEventListener() {} };
+    Object.defineProperty(window, 'speechSynthesis', { configurable: true, get: () => fake });
+    window.SpeechSynthesisUtterance = function(text) { this.text = text; };
+    const pad = { id: 'Xbox test', index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
+    window.__pad = pad;
+    navigator.getGamepads = () => [pad];
+    Document.prototype.hasFocus = () => true;
+  });
+  await prepare(page);
+  await importPack(page, { schema: 'german-study-pack.v1', metadata: { title: 'Clase 5' }, cards: [
+    { type: 'es_de', front: 'la mesa', back: 'der Tisch', example: 'Der Tisch ist neu.', examples: ['Ich lege das Handy auf den Tisch. | Pongo el móvil en la mesa.'] },
+  ], exercises: [] });
+  await page.locator('#view-deutsch [data-dk="cases"]').click();
+  const sheet = page.locator('#dkSheet');
+  await expect(sheet.locator('#dkSheetTitle')).toHaveText('El artículo y el caso');
+  await expect(sheet.locator('.dk-ord-es')).toHaveText('Pongo el móvil en la mesa.');
+  await expect(sheet.locator('.dk-case-gap.is-active')).toHaveCount(1);
+  await expect(sheet.locator('.dk-case-gap.is-todo')).toHaveCount(1);
+  const opts = sheet.locator('.dk-case-opt');
+  await expect(opts).toHaveCount(6);
+  // Ratón: das bien.
+  await opts.filter({ hasText: /^das/ }).click();
+  await expect(sheet.locator('.dk-case-gap.is-ok')).toHaveText('das');
+  // Teclado: 5 = dem (mal); se ve la buena y el porqué.
+  await page.keyboard.press('5');
+  await expect(sheet.locator('.dk-case-gap.is-wrong')).toContainText('den');
+  await expect(sheet.locator('.dk-case-why li.is-wrong')).toContainText('auf + acusativo: ¿adónde?');
+  await expect(sheet.locator('.dk-case-why li.is-wrong')).toContainText('lege (legen)');
+  await expect(sheet.locator('.dk-case-why li.is-wrong small')).toHaveText('(no dem)');
+  await expect.poll(() => page.evaluate(() => window.__spoken.at(-1))).toBe('Ich lege das Handy auf den Tisch.');
+  await expect(sheet.locator('[data-dk="case-next"]')).toBeFocused();
+  await page.keyboard.press('Enter');
+  // Mando: cruceta + A eligen; Y deja la frase para más tarde; View cierra.
+  const tap = async i => {
+    await page.evaluate(i => { window.__pad.buttons[i] = { pressed: true, value: 1 }; }, i);
+    await page.waitForTimeout(80);
+    await page.evaluate(i => { window.__pad.buttons[i] = { pressed: false, value: 0 }; }, i);
+    await page.waitForTimeout(80);
+  };
+  await page.evaluate(() => window.dispatchEvent(new Event('gamepadconnected')));
+  const A = 0, Y = 3, VIEW = 8, RIGHT = 15;
+  await expect(opts.first()).toBeFocused();
+  await tap(RIGHT); await tap(RIGHT);
+  await tap(A);
+  await expect(sheet.locator('.dk-case-gap.is-ok')).toHaveText('das');
+  await page.keyboard.press('4');
+  await expect(sheet.locator('[data-dk="case-again"]')).toBeVisible();
+  await tap(Y);
+  await expect(sheet.locator('.dk-case-gap.is-active')).toHaveCount(1);
+  await tap(VIEW);
+  await expect(sheet).toBeHidden();
+  await expect.poll(() => page.evaluate(() => db.germanStudy.sessions.filter(s => s.mode === 'cases' && s.endedAt).length)).toBe(1);
+  expect(errors).toEqual([]);
+});

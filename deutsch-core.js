@@ -663,6 +663,262 @@
     return { keep: k, next: k < R.length ? ref[k] : null };
   }
 
+  // ---------- El artículo y el caso ----------
+  // En tus frases se tapan los artículos (der/den/dem…, ein/einen/einem…,
+  // mein/kein…) y, si hay, la terminación del adjetivo que va detrás; eliges la
+  // forma y se explica por qué: la preposición (mit + dativo; auf + ¿dónde? /
+  // ¿adónde?), quién recibe (geben + dativo), sujeto o complemento directo y el
+  // género del sustantivo. La respuesta es siempre la de tu frase; la
+  // explicación solo se da cuando se puede deducir con seguridad.
+  const CASE_DEF = ['der', 'die', 'das', 'den', 'dem', 'des'];
+  const CASE_ENDS = ['', 'e', 'en', 'em', 'er', 'es'];
+  const CASE_STEMS = ['unser', 'kein', 'mein', 'dein', 'sein', 'ein', 'ihr'];
+  const CASE_TABLE_DEF = {
+    der: [['nom', 'm'], ['dat', 'f'], ['gen', 'f'], ['gen', 'pl']], die: [['nom', 'f'], ['akk', 'f'], ['nom', 'pl'], ['akk', 'pl']],
+    das: [['nom', 'n'], ['akk', 'n']], den: [['akk', 'm'], ['dat', 'pl']], dem: [['dat', 'm'], ['dat', 'n']], des: [['gen', 'm'], ['gen', 'n']],
+  };
+  const CASE_TABLE_EIN = {
+    '': [['nom', 'm'], ['nom', 'n'], ['akk', 'n']], e: [['nom', 'f'], ['akk', 'f'], ['nom', 'pl'], ['akk', 'pl']], en: [['akk', 'm'], ['dat', 'pl']],
+    em: [['dat', 'm'], ['dat', 'n']], er: [['dat', 'f'], ['gen', 'f'], ['gen', 'pl']], es: [['gen', 'm'], ['gen', 'n']],
+  };
+  const P_DAT = new Set('aus bei mit nach seit von zu gegenüber ab außer'.split(' '));
+  const P_AKK = new Set('für durch gegen ohne um'.split(' '));
+  const P_GEN = new Set('wegen trotz statt innerhalb außerhalb'.split(' '));
+  const P_WECHSEL = new Set('in an auf über unter vor hinter neben zwischen'.split(' '));
+  const CASE_NAME = { nom: 'nominativo', akk: 'acusativo', dat: 'dativo', gen: 'genitivo' };
+  const GENDER_NAME = { m: 'masculino', f: 'femenino', n: 'neutro', pl: 'plural' };
+  const verbForms = spec => {
+    const map = new Map();
+    spec.split(';').forEach(part => { const [inf, forms] = part.split(':'); forms.trim().split(' ').forEach(f => map.set(f, inf.trim())); });
+    return map;
+  };
+  const V_DAT = verbForms('geben: gebe gibst gibt geben gebt gab gaben gegeben gib;schenken: schenke schenkst schenkt schenken schenkte schenkten geschenkt;' +
+    'zeigen: zeige zeigst zeigt zeigen zeigte zeigten gezeigt;helfen: helfe hilfst hilft helfen half halfen geholfen hilf;' +
+    'gefallen: gefällt gefallen gefiel gefielen;gehören: gehört gehören gehörte;danken: danke dankst dankt danken dankte;' +
+    'antworten: antworte antwortest antwortet antworteten geantwortet;bringen: bringe bringst bringt bringen brachte brachten gebracht bring;' +
+    'schicken: schicke schickst schickt schicken schickte geschickt;erklären: erkläre erklärst erklärt erklären erklärte;' +
+    'empfehlen: empfehle empfiehlst empfiehlt empfehlen empfahl empfohlen;sagen: sage sagst sagt sagen sagte sagten gesagt;' +
+    'schreiben: schreibe schreibst schreibt schreiben schrieb schrieben geschrieben;leihen: leihe leihst leiht leihen lieh geliehen;' +
+    'erzählen: erzähle erzählst erzählt erzählen erzählte;schmecken: schmeckt schmecken schmeckte;passen: passt passen passte;fehlen: fehlt fehlen fehlte;' +
+    'wehtun: tut tat;verzeihen: verzeih verzeihen verzieh;glauben: glaube glaubst glaubt glauben glaubte;wünschen: wünsche wünschst wünscht wünschen wünschte');
+  const V_WHERE = verbForms('liegen: liege liegst liegt liegen lag lagen gelegen;stehen: stehe stehst steht stehen stand standen gestanden;' +
+    'sitzen: sitze sitzt sitzen saß saßen gesessen;hängen: hing hingen gehangen;wohnen: wohne wohnst wohnt wohnen wohnte gewohnt;' +
+    'sein: bin bist ist sind seid war warst waren gewesen;bleiben: bleibe bleibst bleibt bleiben blieb geblieben;' +
+    'arbeiten: arbeite arbeitest arbeitet arbeiten arbeitete gearbeitet;leben: lebe lebst lebt leben lebte gelebt;treffen: treffe triffst trifft treffen traf getroffen');
+  const V_WHERETO = verbForms('legen: lege legst legt legen legte legten gelegt leg;stellen: stelle stellst stellt stellen stellte stellten gestellt stell;' +
+    'setzen: setze setzt setzen setzte gesetzt;hängen: hängte hängten gehängt;gehen: gehe gehst geht gehen ging gingen gegangen geh;' +
+    'fahren: fahre fährst fährt fahren fuhr fuhren gefahren fahr;fliegen: fliege fliegst fliegt fliegen flog flogen geflogen;' +
+    'laufen: laufe läufst läuft laufen lief liefen gelaufen;kommen: komme kommst kommt kommen kam kamen gekommen komm;' +
+    'werfen: werfe wirfst wirft werfen warf geworfen;stecken: stecke steckst steckt stecken steckte gesteckt;' +
+    'steigen: steige steigst steigt steigen stieg gestiegen;reisen: reise reist reisen reiste gereist;ziehen: ziehe ziehst zieht ziehen zog gezogen;' +
+    'schauen: schaue schaust schaut schauen schaute;sehen: sehe siehst sieht sehen sah gesehen');
+  // Género de palabras frecuentes (A1–B1); se completa con tus tarjetas y frases.
+  const CASE_LEX = {};
+  ('m:Mann Tisch Bus Hund Zug Bahnhof Tag Abend Morgen Monat Freund Bruder Vater Sohn Onkel Opa Lehrer Arzt Chef Kollege Nachbar Kunde Herr Mensch ' +
+    'Stuhl Schrank Kühlschrank Boden Teppich Garten Park Platz Weg Berg See Fluss Wald Strand Himmel Baum Supermarkt Markt Laden Bäcker Kaffee Tee Saft Wein ' +
+    'Apfel Kuchen Käse Fisch Salat Computer Laptop Fernseher Schlüssel Brief Koffer Rucksack Mantel Pullover Rock Schuh Hut Film Urlaub Termin Unterricht Kurs ' +
+    'Beruf Job Sport Fußball Name Geburtstag Winter Sommer Frühling Herbst Januar Juni Montag Sonntag Wagen Flughafen Hafen Raum Saal Flur Keller Balkon Stadtteil ' +
+    'Wunsch Traum Plan Fehler Satz Text Preis Euro Kopf Arm Fuß Bauch Rücken Hals Zahn Körper Sänger Schüler Student Pianist Flügel Ton Lärm Regen Schnee Wind ' +
+    'f:Frau Mutter Schwester Tochter Tante Oma Freundin Lehrerin Ärztin Familie Stadt Straße Wohnung Küche Tür Wand Lampe Tasche Uhr Zeit Woche Stunde Minute ' +
+    'Nacht Schule Universität Uni Arbeit Firma Bank Post Apotheke Kirche Brücke Insel Reise Fahrt Bahn Haltestelle Zeitung Zeitschrift Nachricht Frage Antwort ' +
+    'Prüfung Klasse Musik Sprache Idee Party Pause Hand Nase Brille Jacke Hose Milch Butter Wurst Suppe Pizza Torte Schokolade Flasche Tasse Kasse Rechnung ' +
+    'Miete Heizung Dusche Toilette Treppe Ecke Mitte Welt Sonne Natur Luft Stimme Probe Bühne Oper Stelle Freizeit Gesundheit Polizei Kneipe Bibliothek Mensa ' +
+    'n:Kind Baby Haus Zimmer Bad Bett Sofa Fenster Auto Fahrrad Flugzeug Schiff Taxi Ticket Buch Heft Handy Telefon Bild Foto Geld Essen Frühstück Brot ' +
+    'Wasser Bier Ei Obst Gemüse Fleisch Hemd Kleid Wetter Jahr Wochenende Konzert Theater Kino Museum Hotel Restaurant Café Krankenhaus Büro Land Dorf Meer ' +
+    'Klavier Instrument Lied Stück Spiel Problem Wort Leben Ende Geschenk Paket Glas Messer Mittagessen Abendessen Gespräch Gesicht Herz Auge Ohr Bein Knie ' +
+    'Mädchen Wohnzimmer Schlafzimmer Badezimmer Studium Semester Training Hobby Internet Radio Licht Feuer Tier Pferd Gebäude Rathaus Zentrum ' +
+    'pl:Leute Eltern Kinder Frauen Männer Tische Autos Zeitungen Häuser Bücher Freunde Hunde Jahre Tage Ferien Geschwister Großeltern Schuhe Sachen Hände ' +
+    'Augen Füße Zähne Fotos Stühle Zimmer Bilder Lieder Stunden Minuten Wochen').split(/\s+/).reduce((g, w) => {
+    const m = /^(m|f|n|pl):(.*)$/.exec(w);
+    if (m) { g = m[1]; w = m[2]; }
+    if (w) CASE_LEX[w] = [g];
+    return g;
+  }, 'm');
+  CASE_LEX.Zimmer = ['n', 'pl'];
+  const genderSet = (a, b) => a ? (b ? a.filter(x => b.includes(x)) : a) : b;
+  // Géneros de tus tarjetas («der Zahn · die Zähne»; «las …» = plural) y de lo
+  // que no deja dudas en tus frases (das X, eine X, einen X…).
+  function caseLexicon(cards, items) {
+    const lex = {}, add = (w, g) => { if (!w) return; const now = genderSet(lex[w], g); if (now && now.length) lex[w] = now; };
+    for (const c of cards || []) {
+      if (!c || c.deletedAt) continue;
+      for (const [de, es] of [[c.back, c.front], [c.front, c.back]]) {
+        const segs = String(de || '').split(/\s*[·;]\s*/);
+        segs.forEach((seg, k) => {
+          const m = /^(der|die|das)\s+(\p{Lu}[\p{L}-]*)$/u.exec(seg.trim());
+          if (!m) return;
+          const pl = k > 0 || (k === 0 && m[1] === 'die' && /^(las|los)\s/i.test(String(es || '').trim()));
+          lex[m[2]] = pl ? ['pl'] : [{ der: 'm', die: 'f', das: 'n' }[m[1]]];
+        });
+      }
+    }
+    const corpus = {};
+    const SURE = { das: ['n'], eine: ['f'], einer: ['f'], einen: ['m'], ein: ['m', 'n'], einem: ['m', 'n'], dem: ['m', 'n'] };
+    for (const it of items || []) {
+      const ws = String(it.de || '').match(/[\p{L}\p{N}]+/gu) || [];
+      for (let i = 0; i + 1 < ws.length; i++) {
+        const g = SURE[ws[i].toLowerCase()];
+        if (g && /^\p{Lu}/u.test(ws[i + 1]) && !/^(Sie|Ihr|Ihnen|Ihre|Ihren|Ihrem|Ihrer)$/.test(ws[i + 1])) {
+          const now = genderSet(corpus[ws[i + 1]] || null, g);
+          corpus[ws[i + 1]] = now && now.length ? now : ['?'];
+        }
+      }
+    }
+    const out = Object.assign({}, CASE_LEX);
+    for (const [w, g] of Object.entries(corpus)) if (!out[w] && !g.includes('?')) out[w] = g;
+    return Object.assign(out, lex);
+  }
+  function caseArticle(word, prev) {
+    const low = String(word || '').toLowerCase();
+    if (CASE_DEF.includes(low)) return { type: 'def', stem: '', end: low, plural: true };
+    for (const stem of CASE_STEMS) {
+      if (!low.startsWith(stem)) continue;
+      const end = low.slice(stem.length);
+      if (!CASE_ENDS.includes(end)) continue;
+      // «ihr» suelto también es «vosotros»: solo tras una preposición.
+      if (stem === 'ihr' && !end && !(prev && (P_DAT.has(prev) || P_AKK.has(prev) || P_WECHSEL.has(prev)))) return null;
+      return { type: 'ein', stem, end, plural: stem !== 'ein' };
+    }
+    return null;
+  }
+  const ADJ_STOP = new Set('aber oder wieder immer unter hinter über nie gerne heute morgen gestern später lieber besser mehr weniger sehr eben ' +
+    'jeder jede jedes jeden jedem dieser diese dieses diesen diesem einer eines einem einen keine meine deine seine ihre unsere euer eure etwas wenige'.split(' '));
+  function caseAdjective(word) {
+    const w = String(word || '');
+    if (!/^\p{Ll}+$/u.test(w) || ADJ_STOP.has(w)) return null;
+    const m = /^(\p{Ll}{2,}?)(en|em|er|es|e)$/u.exec(w);
+    if (!m || m[1].length < 2) return null;
+    return { stem: m[1], end: m[2] };
+  }
+  // Compuestos (Aufnahmeprüfung → Prüfung) y terminaciones que no fallan.
+  function caseGuessGender(noun, lex) {
+    for (let k = 1; k <= noun.length - 3; k++) {
+      const tail = noun.slice(k), key = tail[0].toUpperCase() + tail.slice(1);
+      if (lex[key] && !lex[key].includes('pl')) return lex[key];
+    }
+    if (/(ung|heit|keit|schaft|tät|ion|ik|ei)$/.test(noun)) return ['f'];
+    if (/(chen|lein|ment|um)$/.test(noun)) return ['n'];
+    if (/(ismus|ling)$/.test(noun)) return ['m'];
+    return null;
+  }
+  // «der = masculino nominativo, o femenino dativo o genitivo…»
+  function caseList(cands) {
+    const by = {};
+    cands.forEach(([c, g]) => { (by[g] = by[g] || []).push(CASE_NAME[c]); });
+    const keys = Object.keys(by), same = keys.every(g => by[g].join() === by[keys[0]].join());
+    if (same) return keys.map(g => GENDER_NAME[g]).join(' o ') + ', en ' + by[keys[0]].join(' o ');
+    return keys.map(g => GENDER_NAME[g] + ' ' + by[g].join(' o ')).join('; ');
+  }
+  const caseOptions = art => art.type === 'def' ? CASE_DEF.slice() : CASE_ENDS.map(e => art.stem + e);
+  const findVerb = (words, map) => { for (const w of words) { const v = map.get(w.toLowerCase()); if (v) return { form: w, inf: v }; } return null; };
+  function caseReason(art, word, noun, prev, gender, words, cands) {
+    const cases = [...new Set(cands.map(c => c[0]))];
+    const genders = [...new Set(cands.map(c => c[1]))];
+    const form = word.toLowerCase();
+    const g = genders.length === 1 ? genders[0] : null;
+    const gTxt = g ? (g === 'pl' ? noun + ': plural.' : noun + ': ' + GENDER_NAME[g] + '.') : '';
+    let main = '';
+    if (prev && P_DAT.has(prev)) main = prev + ' → siempre dativo.';
+    else if (prev && P_AKK.has(prev)) main = prev + ' → siempre acusativo.';
+    else if (prev && P_GEN.has(prev)) main = prev + ' → genitivo.';
+    else if (prev && P_WECHSEL.has(prev)) {
+      const where = findVerb(words, V_WHERE), whereTo = findVerb(words, V_WHERETO);
+      if (cases.length === 1 && cases[0] === 'dat') main = prev + ' + dativo: ¿dónde? (en un sitio, sin ir hacia él)' + (where && !whereTo ? ' · ' + where.form + ' (' + where.inf + ')' : '') + '.';
+      else if (cases.length === 1 && cases[0] === 'akk') main = prev + ' + acusativo: ¿adónde? (hacia un sitio)' + (whereTo && !where ? ' · ' + whereTo.form + ' (' + whereTo.inf + ')' : ', o lo pide el verbo (warten auf, denken an…)') + '.';
+      else main = prev + ' + ' + form + ': ' + caseList(cands) + ' (¿adónde? → acusativo; ¿dónde? → dativo).';
+    } else if (cases.length === 1) {
+      const c = cases[0];
+      if (c === 'nom') main = 'Nominativo: es el sujeto (quién hace o quién es), o va tras sein.';
+      else if (c === 'akk') main = 'Acusativo: el complemento directo (lo que se ve, se tiene, se busca…) o un tiempo (jeden Tag).';
+      else if (c === 'gen') main = 'Genitivo: «de» (das Auto des Vaters).';
+      else {
+        const v = findVerb(words, V_DAT);
+        main = v ? 'Dativo: ' + v.form + ' (' + v.inf + ') pide dativo para la persona: a quién.' : 'Dativo: la persona que recibe algo, o lo pide el verbo (helfen, gefallen…).';
+      }
+    } else if (cases.length === 2 && cases.includes('nom') && cases.includes('akk') && g) {
+      main = noun + ': ' + GENDER_NAME[g] + '. En nominativo y en acusativo es igual: ' + form + '.';
+    } else main = form + ' = ' + caseList(cands) + '.';
+    return (main + (gTxt && !main.startsWith(noun + ':') ? ' ' + gTxt : '')).trim();
+  }
+  function adjReason(art, artWord, end) {
+    const a = artWord.toLowerCase();
+    if (art.type === 'def') return end === 'e' ? 'Tras ' + a + ' el adjetivo lleva -e (der/die/das ya marcan el caso: nominativo, o acusativo femenino y neutro).'
+      : 'Tras ' + a + ' el adjetivo lleva -en (acusativo masculino, dativo, genitivo y plural).';
+    if (end === 'er') return a + ' no dice el género: lo dice el adjetivo con -er (masculino, nominativo).';
+    if (end === 'es') return a + ' no dice el género: lo dice el adjetivo con -es (neutro).';
+    if (end === 'e') return 'Tras ' + a + ' (femenino, nominativo o acusativo) el adjetivo lleva -e.';
+    return 'Tras ' + a + ' el adjetivo lleva -en (acusativo masculino, dativo, genitivo y plural).';
+  }
+  // Una frase → partes (palabras y lo que hay entre ellas) y huecos.
+  function caseItem(de, lex) {
+    const raw = String(de || '').normalize('NFC');
+    const parts = [], words = [];
+    let last = 0;
+    for (const m of raw.matchAll(/[\p{L}\p{N}]+/gu)) {
+      parts.push(raw.slice(last, m.index));
+      words.push(m[0]); parts.push({ w: words.length - 1 });
+      last = m.index + m[0].length;
+    }
+    parts.push(raw.slice(last));
+    const sepAfter = i => { const k = parts.findIndex(p => p && p.w === i); return typeof parts[k + 1] === 'string' ? parts[k + 1] : ''; };
+    const gaps = [];
+    const lowWords = words.map(w => w.toLowerCase());
+    const hasZu = lowWords.includes('zu');
+    for (let i = 0; i < words.length - 1; i++) {
+      let prev = i > 0 && /^\s+$/.test(sepAfter(i - 1)) ? lowWords[i - 1] : null;
+      if ((prev === 'um' || prev === 'ohne' || prev === 'statt') && hasZu) prev = null;
+      const art = caseArticle(words[i], prev);
+      if (!art) continue;
+      // Tras una coma, der/die/das suele ser relativo («der Mann, der …»).
+      if (art.type === 'def' && i > 0 && /,/.test(sepAfter(i - 1))) continue;
+      if (!/^\s+$/.test(sepAfter(i))) continue;
+      let adj = null, n = i + 1;
+      if (!/^\p{Lu}/u.test(words[n])) {
+        adj = caseAdjective(words[n]);
+        if (!adj || n + 1 >= words.length || !/^\s+$/.test(sepAfter(n))) continue;
+        n++;
+        if (!/^\p{Lu}/u.test(words[n])) continue;
+      }
+      const noun = words[n];
+      if (/^(Sie|Ihr|Ihnen|Ihre|Ihren|Ihrem|Ihrer|Ich)$/.test(noun)) continue;
+      // «meinen», «seine»… pueden ser verbo/pronombre: hace falta un sustantivo claro detrás.
+      const table = art.type === 'def' ? CASE_TABLE_DEF[art.end] : CASE_TABLE_EIN[art.end];
+      const allowed = prev && P_DAT.has(prev) ? ['dat'] : prev && P_AKK.has(prev) ? ['akk'] : prev && P_GEN.has(prev) ? ['gen'] : prev && P_WECHSEL.has(prev) ? ['akk', 'dat'] : null;
+      let gender = null;
+      if (lex) {
+        if (lex[noun]) gender = lex[noun];
+        else if (caseGuessGender(noun, lex)) gender = caseGuessGender(noun, lex);
+        else if (/s$/.test(noun) && (art.end === 'es' || art.end === 'des')) gender = lex[noun.replace(/e?s$/, '')] || null;
+        else if (/n$/.test(noun) && lex[noun.slice(0, -1)] && lex[noun.slice(0, -1)].includes('pl')) gender = ['pl'];
+      }
+      let cands = table.filter(c => (!allowed || allowed.includes(c[0])) && (art.plural || c[1] !== 'pl'));
+      if (gender) cands = cands.filter(c => gender.includes(c[1]));
+      if (!cands.length) continue;
+      const word = words[i];
+      const cap = /^\p{Lu}/u.test(word);
+      const opts = caseOptions(art).map(o => cap ? o[0].toUpperCase() + o.slice(1) : o);
+      gaps.push({ wi: i, kind: 'art', answer: word, options: opts, noun, reason: caseReason(art, word, noun, prev, gender, words, cands) });
+      if (adj) {
+        const ends = ['e', 'en', 'er', 'es'];
+        if (!ends.includes(adj.end)) continue;
+        gaps.push({ wi: i + 1, kind: 'adj', answer: adj.end, stem: adj.stem, options: ends, noun, reason: adjReason(art, word, adj.end) });
+      }
+      i = n - 1;
+    }
+    if (!gaps.length) return null;
+    return { parts, words, gaps };
+  }
+  function casePool(cards, lex) {
+    const items = listenPool(cards);
+    const L = lex || caseLexicon(cards, items);
+    return items.filter(x => {
+      const raw = String(x.de || '');
+      if (raw.length > 140 || /[„“"«»()\/]/.test(raw)) return false;
+      return !!caseItem(x.de, L);
+    });
+  }
+  const caseSame = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
+
   // Frases para escribir (alemán): se comprueban palabra a palabra con
   // mayúsculas (los sustantivos), orden, erratas y Umlaut, aceptando algunas
   // equivalencias y las respuestas que guardes en la tarjeta (`accept`, una
@@ -1020,5 +1276,6 @@
     listenPool, checkTranslation, listenAlts, addListenAlt, checkDictation, isTypeCard, checkGerman, checkCard, backVariants, suggestGrade,
     cardType, cardDifficulty, deckLevel, newRoute,
     orderSplit, orderUsable, orderPool, orderLowerSet, orderItem, orderAlts, addOrderAlt, checkOrder, orderHint,
+    caseLexicon, caseItem, casePool, caseSame,
   };
 });
