@@ -718,23 +718,23 @@
     'Stuhl Schrank Kühlschrank Boden Teppich Garten Park Platz Weg Berg See Fluss Wald Strand Himmel Baum Supermarkt Markt Laden Bäcker Kaffee Tee Saft Wein ' +
     'Apfel Kuchen Käse Fisch Salat Computer Laptop Fernseher Schlüssel Brief Koffer Rucksack Mantel Pullover Rock Schuh Hut Film Urlaub Termin Unterricht Kurs ' +
     'Beruf Job Sport Fußball Name Geburtstag Winter Sommer Frühling Herbst Januar Juni Montag Sonntag Wagen Flughafen Hafen Raum Saal Flur Keller Balkon Stadtteil ' +
-    'Wunsch Traum Plan Fehler Satz Text Preis Euro Kopf Arm Fuß Bauch Rücken Hals Zahn Körper Sänger Schüler Student Pianist Flügel Ton Lärm Regen Schnee Wind ' +
+    'Wunsch Traum Plan Fehler Satz Text Preis Euro Kopf Arm Fuß Bauch Rücken Hals Zahn Körper Sänger Schüler Student Pianist Flügel Ton Lärm Regen Schnee Wind Haken Turm Stift ' +
     'f:Frau Mutter Schwester Tochter Tante Oma Freundin Lehrerin Ärztin Familie Stadt Straße Wohnung Küche Tür Wand Lampe Tasche Uhr Zeit Woche Stunde Minute ' +
     'Nacht Schule Universität Uni Arbeit Firma Bank Post Apotheke Kirche Brücke Insel Reise Fahrt Bahn Haltestelle Zeitung Zeitschrift Nachricht Frage Antwort ' +
     'Prüfung Klasse Musik Sprache Idee Party Pause Hand Nase Brille Jacke Hose Milch Butter Wurst Suppe Pizza Torte Schokolade Flasche Tasse Kasse Rechnung ' +
-    'Miete Heizung Dusche Toilette Treppe Ecke Mitte Welt Sonne Natur Luft Stimme Probe Bühne Oper Stelle Freizeit Gesundheit Polizei Kneipe Bibliothek Mensa ' +
+    'Miete Heizung Dusche Toilette Treppe Ecke Mitte Welt Sonne Natur Luft Stimme Probe Bühne Oper Stelle Freizeit Gesundheit Polizei Kneipe Bibliothek Mensa Wäsche Blume Flasche Schublade Kette ' +
     'n:Kind Baby Haus Zimmer Bad Bett Sofa Fenster Auto Fahrrad Flugzeug Schiff Taxi Ticket Buch Heft Handy Telefon Bild Foto Geld Essen Frühstück Brot ' +
     'Wasser Bier Ei Obst Gemüse Fleisch Hemd Kleid Wetter Jahr Wochenende Konzert Theater Kino Museum Hotel Restaurant Café Krankenhaus Büro Land Dorf Meer ' +
     'Klavier Instrument Lied Stück Spiel Problem Wort Leben Ende Geschenk Paket Glas Messer Mittagessen Abendessen Gespräch Gesicht Herz Auge Ohr Bein Knie ' +
-    'Mädchen Wohnzimmer Schlafzimmer Badezimmer Studium Semester Training Hobby Internet Radio Licht Feuer Tier Pferd Gebäude Rathaus Zentrum ' +
+    'Mädchen Wohnzimmer Schlafzimmer Badezimmer Studium Semester Training Hobby Internet Radio Licht Feuer Tier Pferd Gebäude Rathaus Zentrum Handtuch ' +
     'pl:Leute Eltern Kinder Frauen Männer Tische Autos Zeitungen Häuser Bücher Freunde Hunde Jahre Tage Ferien Geschwister Großeltern Schuhe Sachen Hände ' +
-    'Augen Füße Zähne Fotos Stühle Zimmer Bilder Lieder Stunden Minuten Wochen').split(/\s+/).reduce((g, w) => {
+    'Augen Füße Zähne Fotos Stühle Zimmer Bilder Lieder Stunden Minuten Wochen Blumen Preise Schlüssel').split(/\s+/).reduce((g, w) => {
     const m = /^(m|f|n|pl):(.*)$/.exec(w);
     if (m) { g = m[1]; w = m[2]; }
     if (w) CASE_LEX[w] = [g];
     return g;
   }, 'm');
-  CASE_LEX.Zimmer = ['n', 'pl'];
+  CASE_LEX.Zimmer = ['n', 'pl']; CASE_LEX.Schlüssel = ['m', 'pl'];
   const genderSet = (a, b) => a ? (b ? a.filter(x => b.includes(x)) : a) : b;
   // Géneros de tus tarjetas («der Zahn · die Zähne»; «las …» = plural) y de lo
   // que no deja dudas en tus frases (das X, eine X, einen X…).
@@ -792,11 +792,11 @@
   }
   // Compuestos (Aufnahmeprüfung → Prüfung) y terminaciones que no fallan.
   function caseGuessGender(noun, lex) {
-    for (let k = 1; k <= noun.length - 3; k++) {
+    for (let k = 3; k <= noun.length - 4; k++) {
       const tail = noun.slice(k), key = tail[0].toUpperCase() + tail.slice(1);
       if (lex[key] && !lex[key].includes('pl')) return lex[key];
     }
-    if (/(ung|heit|keit|schaft|tät|ion|ik|ei)$/.test(noun)) return ['f'];
+    if (/(ung|heit|keit|schaft|tät|ion)$/.test(noun)) return ['f'];
     if (/(chen|lein|ment|um)$/.test(noun)) return ['n'];
     if (/(ismus|ling)$/.test(noun)) return ['m'];
     return null;
@@ -810,6 +810,7 @@
     return keys.map(g => GENDER_NAME[g] + ' ' + by[g].join(' o ')).join('; ');
   }
   const caseOptions = art => art.type === 'def' ? CASE_DEF.slice() : CASE_ENDS.map(e => art.stem + e);
+  const verbTxt = v => v.form.toLowerCase() === v.inf ? v.form : v.form + ' (' + v.inf + ')';
   const findVerb = (words, map) => { for (const w of words) { const v = map.get(w.toLowerCase()); if (v) return { form: w, inf: v }; } return null; };
   function caseReason(art, word, noun, prev, gender, words, cands) {
     const cases = [...new Set(cands.map(c => c[0]))];
@@ -823,8 +824,8 @@
     else if (prev && P_GEN.has(prev)) main = prev + ' → genitivo.';
     else if (prev && P_WECHSEL.has(prev)) {
       const where = findVerb(words, V_WHERE), whereTo = findVerb(words, V_WHERETO);
-      if (cases.length === 1 && cases[0] === 'dat') main = prev + ' + dativo: ¿dónde? (en un sitio, sin ir hacia él)' + (where && !whereTo ? ' · ' + where.form + ' (' + where.inf + ')' : '') + '.';
-      else if (cases.length === 1 && cases[0] === 'akk') main = prev + ' + acusativo: ¿adónde? (hacia un sitio)' + (whereTo && !where ? ' · ' + whereTo.form + ' (' + whereTo.inf + ')' : ', o lo pide el verbo (warten auf, denken an…)') + '.';
+      if (cases.length === 1 && cases[0] === 'dat') main = prev + ' + dativo: ¿dónde? (en un sitio, sin ir hacia él)' + (where && !whereTo ? ' · ' + verbTxt(where) : '') + '.';
+      else if (cases.length === 1 && cases[0] === 'akk') main = prev + ' + acusativo: ¿adónde? (hacia un sitio)' + (whereTo && !where ? ' · ' + verbTxt(whereTo) : ', o lo pide el verbo (warten auf, denken an…)') + '.';
       else main = prev + ' + ' + form + ': ' + caseList(cands) + ' (¿adónde? → acusativo; ¿dónde? → dativo).';
     } else if (cases.length === 1) {
       const c = cases[0];
@@ -833,7 +834,7 @@
       else if (c === 'gen') main = 'Genitivo: «de» (das Auto des Vaters).';
       else {
         const v = findVerb(words, V_DAT);
-        main = v ? 'Dativo: ' + v.form + ' (' + v.inf + ') pide dativo para la persona: a quién.' : 'Dativo: la persona que recibe algo, o lo pide el verbo (helfen, gefallen…).';
+        main = v ? 'Dativo: ' + verbTxt(v) + ' pide dativo para la persona: a quién.' : 'Dativo: la persona que recibe algo, o lo pide el verbo (helfen, gefallen…).';
       }
     } else if (cases.length === 2 && cases.includes('nom') && cases.includes('akk') && g) {
       main = noun + ': ' + GENDER_NAME[g] + '. En nominativo y en acusativo es igual: ' + form + '.';
@@ -892,7 +893,12 @@
         else if (/n$/.test(noun) && lex[noun.slice(0, -1)] && lex[noun.slice(0, -1)].includes('pl')) gender = ['pl'];
       }
       let cands = table.filter(c => (!allowed || allowed.includes(c[0])) && (art.plural || c[1] !== 'pl'));
-      if (gender) cands = cands.filter(c => gender.includes(c[1]));
+      if (gender) {
+        const base = cands;
+        cands = base.filter(c => gender.includes(c[1]));
+        // der Lehrer / die Lehrer: en -er, -el, -en el plural suele ser igual.
+        if (!cands.length && !gender.includes('pl') && /(er|el|en)$/.test(noun)) { gender = ['pl']; cands = base.filter(c => c[1] === 'pl'); }
+      }
       if (!cands.length) continue;
       const word = words[i];
       const cap = /^\p{Lu}/u.test(word);
