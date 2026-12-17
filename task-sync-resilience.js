@@ -175,6 +175,18 @@
   let userActivityUntil = 0;
 
   async function fetchRemote(client, userId) {
+    // 17-12-2026: misma lectura que app.js, con la última copia de la nube: si
+    // nadie la ha cambiado no se baja nada. Las tareas se clonan porque acaban
+    // dentro del documento vivo y la lectura puede estar compartida.
+    if (root && typeof root._readCloudRow === 'function') {
+      const shared = await root._readCloudRow(client, userId);
+      if (shared && shared.error) throw shared.error;
+      if (!shared || !shared.data) return null;
+      const data = shared.data.data;
+      if (!data) return shared.data;
+      const copy = list => Array.isArray(list) ? JSON.parse(JSON.stringify(list)) : list;
+      return { updated_at: shared.data.updated_at, data: { ...data, cronoTasks: copy(data.cronoTasks), cronoTaskTombstones: copy(data.cronoTaskTombstones) } };
+    }
     const query = client.from('user_data').select('data,updated_at').eq('id', userId);
     const response = typeof query.maybeSingle === 'function' ? await query.maybeSingle() : await query.single();
     if (response && response.error) throw response.error;

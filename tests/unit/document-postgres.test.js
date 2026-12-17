@@ -194,6 +194,43 @@ describe('real PostgreSQL migration with existing protection triggers',()=>{
     const completedWrites=writes;await phone.open();await ipad.open();expect(writes).toBe(completedWrites);
     for(const h of [ipad,phone])expect(h.state().meta.dirtyRevision).toBe(h.state().meta.lastSyncedRevision);
   });
+  it('the short upload answer leaves the device copy identical to the real server row',async()=>{
+    const id='cloud-copy',base={_localRevision:5,obras:[{id:'w',name:'Sonata',dificultad:5,movimientos:[{id:'m',sol:40,solHistory:[]}]}],
+      sessionPlants:[{id:'old',mins:10}],sesiones:[],cronoTasks:[{id:'t0',text:'Cero',updatedAt:'2026-09-01T00:00:00.000Z'}],eventos:[{id:'e',title:'Recital'}],
+      diario:{entries:[{id:'d1',texto:'uno'}]},settings:{tema:'claro'}};
+    await pg.query('insert into user_data(id,data) values ($1,$2)',[id,JSON.stringify(base)]);
+    // Los guardas del servidor añaden listas vacías por defecto: única diferencia admitida.
+    const withoutEmptyLists=x=>Array.isArray(x)?x.map(withoutEmptyLists):x&&typeof x==='object'?Object.fromEntries(Object.entries(x).filter(([,v])=>!(Array.isArray(v)&&!v.length)).map(([k,v])=>[k,withoutEmptyLists(v)])):x;
+    let full=0;
+    const query=async({operation,value,expected,selection})=>{
+      if(operation==='read'){
+        if(selection!=='updated_at')full++;
+        return {data:(await pg.query(`select ${selection==='updated_at'?'':'data,'}updated_at::text from user_data where id=$1`,[id])).rows[0]};
+      }
+      expect(selection).toBe('updated_at,rev:data->_localRevision');
+      return {data:(await pg.query("update user_data set data=$2 where id=$1 and updated_at=$3::timestamptz returning updated_at::text,data->'_localRevision' as rev",[id,JSON.stringify(value.data),expected])).rows[0]||null};
+    };
+    const ctx=cloudAppHarness(base,base,{meta:null,userId:id,query}).boot();
+    await ctx.loadFromCloud();await ctx.syncPendingCloudChanges();
+    const d=ctx.db,edits=[
+      ()=>d.sessionPlants.push({id:'s1',mins:45,startedAt:'2026-12-17T09:00:00Z',notes:[{id:'n',text:'bien — ñ 🎹'}]}),
+      ()=>{d.obras[0].movimientos[0].sol=62;d.obras[0].movimientos[0].solHistory.push({at:'2026-12-17T10:00:00Z',sol:62});},
+      ()=>d.cronoTasks.push({id:'t1',text:'Una',updatedAt:new Date().toISOString()}),
+      ()=>{d.diario.entries[0].texto='uno y dos';d.settings.tema='oscuro';},
+      ()=>{d.sessionPlants=d.sessionPlants.filter(x=>x.id!=='old');},
+      ()=>{d.eventos[0].title='Recital final';d.eventos.push({id:'e2',title:'Clase',works:[]});},
+      ()=>{d.obras.push({id:'w2',name:'Nueva',movimientos:[]});d.sesiones.push({id:'z',date:'2026-12-17',items:[{obraId:'w',mins:20}]});},
+      ()=>{d.eventos=d.eventos.filter(x=>x.id!=='e2');},
+    ];
+    for(const edit of edits){
+      edit();ctx.saveLocalNow();expect(await ctx.syncPendingCloudChanges()).toBe(true);
+      const row=(await pg.query('select data,updated_at::text from user_data where id=$1',[id])).rows[0],copy=JSON.parse(ctx._cloudCopy.json);
+      expect(ctx._cloudCopy.updatedAt).toBe(row.updated_at);
+      expect(Doc.sameContent(withoutEmptyLists(copy),withoutEmptyLists(row.data))).toBe(true);expect(copy._localRevision).toBe(row.data._localRevision);
+      expect(ctx.SyncCore.isDirty(ctx._readSyncMeta())).toBe(false);
+    }
+    expect(full).toBe(1);
+  });
   it('preserves the previous pruning result for nested, anonymous and scalar records',async()=>{
     const examples=[null,{},[],17,'text',{unknown:{nested:[{keep:1}]}},
       {items:[{id:'removed'},{id:'kept',unknown:{nested:[{id:'inner'}],_deletedChildren:{nested:{inner:'stamp'}}}}],_deletedChildren:{items:{removed:'stamp'}}},
