@@ -4,7 +4,7 @@ import Doc from '../../document-sync-core.js';
 // Only HTTP endpoints are simulated. The pinned SDK, refresh machinery,
 // auth events, PostgREST builders and app persistence all run unchanged.
 test('real SDK renews expired sessions and exchanges pending iPad study with a phone',async({browser})=>{
-  test.setTimeout(60000);
+  test.setTimeout(120000);
   const now=Date.parse('2026-09-18T17:00:00Z');
   const user={id:'00000000-0000-4000-8000-000000000001',email:'sync@example.test',aud:'authenticated',role:'authenticated'};
   const expires=Math.floor(now/1000)+3600;
@@ -12,6 +12,7 @@ test('real SDK renews expired sessions and exchanges pending iPad study with a p
   const base={obras:[],sesiones:[],forestPlants:[],registro:[],eventos:[],sessionPlants:[{id:'morning',runId:'morning',mins:77,startedAt:new Date(now-400*60000).toISOString(),endedAt:new Date(now-323*60000).toISOString()}]};
   const later={id:'later',runId:'later',mins:289,startedAt:new Date(now-300*60000).toISOString(),endedAt:new Date(now-11*60000).toISOString()};
   let row={id:user.id,data:structuredClone(base),updated_at:new Date(now).toISOString()},writes=0;
+  const downloads={ipad:0,phone:0};
   const contexts=[],refreshes=[],authorized=[];
   async function device(ipad){
     const context=await browser.newContext({baseURL:'http://127.0.0.1:4173',viewport:ipad?{width:1194,height:834}:{width:390,height:844},timezoneId:'Europe/Berlin',serviceWorkers:'block'});contexts.push(context);
@@ -30,11 +31,17 @@ test('real SDK renews expired sessions and exchanges pending iPad study with a p
       }
       if(url.pathname==='/rest/v1/user_data'){
         expect(req.headers().authorization).toBe('Bearer '+jwt);
-        if(req.method()==='GET')return send(url.searchParams.get('select')==='updated_at'?[{updated_at:row.updated_at}]:[structuredClone(row)]);
+        if(req.method()==='GET'){
+          if(url.searchParams.get('select')==='updated_at')return send([{updated_at:row.updated_at}]);
+          downloads[ipad?'ipad':'phone']++;return send([structuredClone(row)]);
+        }
         if(req.method()==='PATCH'){
           if(url.searchParams.get('updated_at')!=='eq.'+row.updated_at)return send(null);
           const incoming=req.postDataJSON();
-          row={...incoming,data:Doc.mergeRemote(row.data,incoming.data),updated_at:new Date(now+(++writes)*1000).toISOString()};return send(structuredClone(row));
+          row={...incoming,data:Doc.mergeRemote(row.data,incoming.data),updated_at:new Date(now+(++writes)*1000).toISOString()};
+          // PostgREST devuelve solo lo pedido: la app no vuelve a bajar el documento.
+          expect(url.searchParams.get('select')).toBe('updated_at,rev:data->_localRevision');
+          return send([{updated_at:row.updated_at,rev:row.data._localRevision}]);
         }
       }
       return send([]);
@@ -60,5 +67,26 @@ test('real SDK renews expired sessions and exchanges pending iPad study with a p
     expect(refreshes).toContain('ipad');expect(refreshes).toContain('phone');
     expect(authorized.length).toBeGreaterThan(0);expect(authorized.every(v=>v==='Bearer '+jwt)).toBe(true);
     expect(row.data.sessionPlants).toHaveLength(2);
+    expect(downloads).toEqual({ipad:1,phone:1});
+    // Cerrar y abrir la app sin cambios en la nube no vuelve a bajar nada.
+    let settled=0,last=writes;
+    await expect.poll(async()=>{
+      const ready=await phone.evaluate(()=>!SyncCore.isDirty(_readSyncMeta())&&_cloudCopy?.updatedAt);
+      settled=ready===row.updated_at&&last===writes?settled+1:0;last=writes;return settled;
+    },{timeout:25000,intervals:[1000]}).toBeGreaterThan(4);
+    await phone.evaluate(()=>_cloudCopySave());await phone.reload();
+    await expect.poll(()=>phone.evaluate(()=>window.__studyCloudHydrated||0),{timeout:20000}).toBeGreaterThan(0);
+    expect(downloads.phone).toBe(1);
+    expect(await phone.evaluate(()=>DailyStudyMinutes.todayMinutes())).toBe(366);
+    // Un cambio hecho en el otro dispositivo sí se baja.
+    await ipad.evaluate(()=>{db.sessionPlants.push({id:'extra',runId:'extra',mins:5,startedAt:new Date(Date.now()-6*60000).toISOString(),endedAt:new Date(Date.now()-60000).toISOString()});saveData();return syncPendingCloudChanges();});
+    expect(row.data.sessionPlants).toHaveLength(3);
+    // El iPad baja como mucho lo que escribió el móvil; sus propios guardados, nada.
+    const before=downloads.ipad;expect(before).toBeLessThanOrEqual(2);
+    await ipad.evaluate(()=>{db.sessionPlants.find(p=>p.id==='extra').mins=6;saveData();return syncPendingCloudChanges();});
+    expect(row.data.sessionPlants.find(p=>p.id==='extra').mins).toBe(6);expect(downloads.ipad).toBe(before);
+    await phone.evaluate(()=>requestCloudRefresh());
+    expect(downloads.phone).toBeGreaterThan(1);expect(downloads.phone).toBeLessThanOrEqual(3); // una por cada subida del iPad, como mucho
+    expect(await phone.evaluate(()=>db.sessionPlants.length)).toBe(3);
   }finally{await Promise.all(contexts.map(context=>context.close()));}
 });

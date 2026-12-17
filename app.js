@@ -1,7 +1,7 @@
 // ─── DATA ───────────────────────────────────────────────────────────────────
 
 const DB_KEY = 'alberto_piano_v2';
-const APP_VERSION = '2026-12-16-ordenar-frase-v570';
+const APP_VERSION = '2026-12-17-menos-trafico-v571';
 // Auth & sync globals — declared with var to avoid TDZ errors
 var _authMode = 'login';
 var _sbClient = null;
@@ -670,6 +670,98 @@ async function _cloudQuery(query) {
     })]);
   } finally { clearTimeout(timer); }
 }
+// ── Última copia conocida de la nube (17-12-2026) ──
+// El documento pesa ~7 MB y se bajaba entero al abrir, al renovar la sesión,
+// antes de cada subida y otra vez como respuesta: agotó la cuota de Supabase.
+// Ahora se guarda la última fila recibida y se pregunta solo su fecha (~50
+// bytes). El servidor cambia updated_at en CUALQUIER modificación de data, así
+// que la misma fecha es el mismo contenido. Es texto, no objeto: nadie puede
+// alterarla por error editando una referencia compartida.
+const CLOUD_COPY_VERIFY_MS = 12 * 60 * 60 * 1000; // y una bajada real cada 12 h
+var _cloudCopy = null;          // { userId, updatedAt, verifiedAt, json }
+var _cloudCopyLoaded = false;
+var _cloudCopyTimer = null;
+var _cloudReading = null;
+var _cloudFullConfirmation = false;
+function _cloudCopyStore(mode, action) {
+  if (typeof indexedDB === 'undefined' || !indexedDB) return Promise.resolve(null);
+  let timer;
+  const work = new Promise((resolve, reject) => {
+    const open = indexedDB.open('study-cloud-copy-v1', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('copy');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const base = open.result;
+      try {
+        const tx = base.transaction('copy', mode), request = action(tx.objectStore('copy'));
+        tx.oncomplete = () => { base.close(); resolve(request.result); };
+        tx.onerror = tx.onabort = () => { base.close(); reject(tx.error); };
+      } catch (error) { base.close(); reject(error); }
+    };
+  });
+  // Sin esta copia solo se pierde el ahorro: nunca debe frenar la sincronización.
+  return Promise.race([work, new Promise(resolve => { timer = setTimeout(() => resolve(null), 3000); })])
+    .catch(() => null).finally(() => clearTimeout(timer));
+}
+function _cloudCopySave() {
+  clearTimeout(_cloudCopyTimer); _cloudCopyTimer = null;
+  const copy = _cloudCopy;
+  return _cloudCopyStore('readwrite', store => copy ? store.put(copy, 'last') : store.delete('last'));
+}
+function _cloudCopyForget() { _cloudCopy = null; _cloudCopyLoaded = true; _cloudCopySave(); }
+function _cloudCopyRemember(userId, row, verifiedAt) {
+  if (!row?.data || !row.updated_at) return;
+  _cloudCopy = { userId, updatedAt:row.updated_at, verifiedAt, json:JSON.stringify(row.data) };
+  _cloudCopyLoaded = true;
+  clearTimeout(_cloudCopyTimer);
+  _cloudCopyTimer = setTimeout(_cloudCopySave, 10000); // una escritura por ráfaga de cambios
+}
+// Devuelve { data:{ data, updated_at }, error } como una lectura completa.
+function _readCloudRow(sb, userId) {
+  if (_cloudReading?.userId === userId) return _cloudReading.promise;
+  const promise = (async () => {
+    if (!_cloudCopyLoaded) {
+      const stored = await _cloudCopyStore('readonly', store => store.get('last'));
+      if (!_cloudCopyLoaded) { _cloudCopyLoaded = true; if (typeof stored?.json === 'string') _cloudCopy = stored; }
+    }
+    const copy = _cloudCopy, age = copy ? Date.now() - copy.verifiedAt : NaN;
+    if (copy?.userId === userId && age >= 0 && age < CLOUD_COPY_VERIFY_MS) {
+      const probe = await _cloudQuery(sb.from('user_data').select('updated_at').eq('id', userId));
+      if (probe.error) return probe;
+      if (probe.data?.updated_at === copy.updatedAt) {
+        try { return { data:{ data:JSON.parse(copy.json), updated_at:copy.updatedAt } }; } catch (_) {}
+      }
+    }
+    const read = await _cloudQuery(sb.from('user_data').select('data,updated_at').eq('id', userId));
+    if (!read.error) _cloudCopyRemember(userId, read.data, Date.now());
+    return read;
+  })().finally(() => { if (_cloudReading?.promise === promise) _cloudReading = null; });
+  _cloudReading = { userId, promise };
+  // Quien comparta esta lectura recibe su propia copia en task-sync-resilience.
+  return promise;
+}
+// Sube y pide solo la fecha y la revisión nuevas. La condición updated_at hace
+// que la subida se aplique sobre la copia leída o no se aplique, así que el
+// resultado es batch.expected; la revisión confirma que el servidor la aceptó.
+async function _updateCloudRow(sb, userId, row, remote, expected) {
+  const light = !_cloudFullConfirmation && _cloudCopy?.userId === userId && _cloudCopy.updatedAt === remote.updated_at;
+  const write = await _cloudQuery(sb.from('user_data').update(row).eq('id', userId).eq('updated_at', remote.updated_at)
+    .select(light ? 'updated_at,rev:data->_localRevision' : 'data,updated_at'));
+  if (write.error) {
+    // Una API que no acepte la respuesta corta vuelve a la completa de siempre.
+    if (light && /^PGRST|^42/.test(String(write.error.code || ''))) { _cloudFullConfirmation = true; return { data:null }; }
+    return write;
+  }
+  if (!write.data) { _cloudCopy = null; return write; } // otro dispositivo se adelantó: releer entero
+  if (write.data.data) { _cloudCopyRemember(userId, write.data, Date.now()); return write; }
+  if (Number(write.data.rev) !== Number(row.data._localRevision)) { _cloudCopyForget(); return { data:null }; }
+  const data = { ...expected, _localRevision:row.data._localRevision };
+  _cloudCopyRemember(userId, { data, updated_at:write.data.updated_at }, _cloudCopy?.verifiedAt || 0);
+  return { data:{ data, updated_at:write.data.updated_at } };
+}
+if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden' && _cloudCopyTimer) _cloudCopySave();
+});
 function _runCloudOperation(operation) {
   const next = _cloudOperationTail.catch(() => {}).then(operation);
   _cloudOperationTail = next.catch(() => {});
@@ -705,7 +797,7 @@ async function _syncToCloudNow(snapshotDb, revision) {
     const studyVersionBeforeSync = studyVersion();
     for (let attempt = 0; attempt < 4; attempt++) {
       _setCloudStage('Leyendo la nube antes de subir');
-      const read = await _cloudQuery(sb.from('user_data').select('data,updated_at').eq('id',user.id));
+      const read = await _readCloudRow(sb,user.id);
       if (read.error) throw read.error; // A failed read is NOT an empty account.
       if (globalThis.Diario?.typingDelay?.() || globalThis.GermanStudy?.typingDelay?.()) await _waitForDiaryQuiet(authEpoch);
       if (authEpoch !== _cloudAuthEpoch) return false;
@@ -720,7 +812,7 @@ async function _syncToCloudNow(snapshotDb, revision) {
       const row = { id:user.id, data:batch.data, updated_at:merged._savedAt };
       _setCloudStage(alreadyConfirmed ? 'Historial ya confirmado' : batch.remaining ? 'Subiendo un lote del historial' : 'Subiendo los cambios del historial');
       const write = alreadyConfirmed ? { data:remote } : remote
-        ? await _cloudQuery(sb.from('user_data').update(row).eq('id',user.id).eq('updated_at',remote.updated_at).select('data,updated_at'))
+        ? await _updateCloudRow(sb,user.id,row,remote,batch.expected)
         : await _cloudQuery(sb.from('user_data').insert(row).select('data,updated_at'));
       if (write.error) { if (write.error.code === '23505') continue; throw write.error; }
       if (!write.data) continue; // CAS conflict: reread and merge, never overwrite.
@@ -850,8 +942,7 @@ async function _loadFromCloudNow(options = {}) {
     }
     showSyncIndicator('↓ actualizando desde la nube…');
     _setCloudStage('Descargando el historial');
-    const { data, error } = await _cloudQuery(sb.from('user_data')
-      .select('data,updated_at').eq('id', user.id));
+    const { data, error } = await _readCloudRow(sb, user.id);
 
     if (error) throw error; // An unavailable row is not an empty account.
     if (globalThis.Diario?.typingDelay?.() || globalThis.GermanStudy?.typingDelay?.()) await _waitForDiaryQuiet(authEpoch);
@@ -20983,6 +21074,7 @@ function _installAuthSync(sb) {
     if (event === 'SIGNED_OUT') {
       _cloudAuthEpoch = (typeof _cloudAuthEpoch === 'number' ? _cloudAuthEpoch : 0) + 1;
       _lastCloudSnapshot = null;
+      if (typeof _cloudCopyForget === 'function') _cloudCopyForget();
       if (_authSyncTimer) clearTimeout(_authSyncTimer);
       _authSyncTimer = null;
       _cloudSyncConnected = false;
