@@ -340,6 +340,33 @@ html.dk-sheet-open, html.dk-sheet-open body { overflow: hidden; }
 html.pad-connected .dk-sheet-order .dk-sheet-actions kbd.dk-pad-key { display: inline-block; }
 .dk-ord-de { display: flex; align-items: center; gap: 8px; font-family: var(--dk-serif); }
 .dk-sheet-order .dk-verify-words { font-size: 19px; }
+/* El artículo y el caso */
+.dk-sheet-case .dk-sheet-body { display: grid; gap: 14px; }
+.dk-case-de { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .28em; white-space: pre-wrap; font-family: var(--dk-serif); font-size: 24px; line-height: 1.6; color: var(--text); }
+.dk-case-de * { font-family: inherit; }
+.dk-case-de .dk-speak { align-self: center; margin-right: 6px; }
+.dk-case-gap { display: inline-block; min-width: 2.4em; text-align: center; border-radius: 8px; padding: 0 6px; }
+.dk-case-gap.is-active { color: var(--accent); border-bottom: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.dk-case-gap.is-todo { color: var(--text3); border-bottom: 2px dashed var(--border); }
+.dk-case-gap.is-ok { color: var(--green, #2f8f5b); background: color-mix(in srgb, var(--green, #2f8f5b) 10%, transparent); min-width: 0; }
+.dk-case-gap.is-wrong { color: #b3412e; background: color-mix(in srgb, #b3412e 9%, transparent); min-width: 0; }
+.dk-case-gap.is-end { min-width: 1.4em; padding: 0 3px; margin-left: 1px; }
+.dk-case-gap s { opacity: .6; font-size: .8em; }
+.dk-case-de .dk-case-gap.is-ok .dk-case-end, .dk-case-de .dk-case-gap.is-wrong .dk-case-end { font-weight: 600; }
+.dk-case-opts { display: flex; flex-wrap: wrap; gap: 8px; }
+.dk-case-opt { min-width: 76px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.dk-case-stem { color: var(--text3); }
+.dk-case-opt kbd { font: 600 11px/1 ui-monospace, monospace; padding: 3px 5px; border-radius: 5px; border: 1px solid currentColor; opacity: .45; }
+@media (pointer: coarse) { .dk-case-opt kbd { display: none; } }
+.dk-case-why { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.dk-case-why li { display: grid; gap: 2px; padding: 10px 12px; border-radius: 12px; border-left: 3px solid var(--green, #2f8f5b); background: color-mix(in srgb, var(--text) 4%, transparent); font-size: 15px; line-height: 1.4; }
+.dk-case-why li.is-wrong { border-left-color: #b3412e; }
+.dk-case-why b { font-family: var(--dk-serif); font-size: 17px; }
+.dk-case-why small { color: var(--text3); font-weight: 400; }
+.dk-case-why span { color: var(--text2, var(--text)); }
+.dk-sheet-case .dk-sheet-actions kbd { display: none; margin-left: 8px; font: 600 11px/1 ui-monospace, monospace; padding: 3px 5px; border-radius: 5px; border: 1px solid currentColor; opacity: .6; vertical-align: 2px; }
+@media (pointer: fine) { .dk-sheet-case .dk-sheet-actions kbd:not(.dk-pad-key) { display: inline-block; } }
+html.pad-connected .dk-sheet-case .dk-sheet-actions kbd.dk-pad-key { display: inline-block; }
 
 /* Frases para escribir (v556): caja, comprobación y notas. */
 .dk-type-wrap { display: grid; gap: 6px; width: 100%; max-width: 620px; justify-self: center; }

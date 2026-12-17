@@ -527,3 +527,42 @@ describe('Deutsch order the sentence', () => {
     expect(C.orderHint(ref, ref)).toEqual({ keep: 6, next: null });
   });
 });
+
+describe('Deutsch article and case', () => {
+  const lex = C.caseLexicon([{ front: 'la mesa', back: 'der Tisch' }, { front: 'las mancuernas', back: 'die Hanteln' }], []);
+  const gaps = de => (C.caseItem(de, lex) || { gaps: [] }).gaps;
+  it('hides articles before a noun and explains the case from the preposition and the verb', () => {
+    expect(lex.Tisch).toEqual(['m']);
+    expect(lex.Hanteln).toEqual(['pl']);
+    const [a] = gaps('Wir fahren mit dem Bus.');
+    expect(a).toMatchObject({ kind: 'art', answer: 'dem', options: ['der', 'die', 'das', 'den', 'dem', 'des'] });
+    expect(a.reason).toContain('mit → siempre dativo');
+    expect(a.reason).toContain('Bus: masculino');
+    const legen = gaps('Ich lege das Handy auf den Tisch.');
+    expect(legen.map(g => g.answer)).toEqual(['das', 'den']);
+    expect(legen[1].reason).toMatch(/auf \+ acusativo: ¿adónde\?.*lege \(legen\)/);
+    const liegen = gaps('Das Handy liegt auf dem Tisch.');
+    expect(liegen[0].options[0]).toBe('Der');
+    expect(liegen[1].reason).toMatch(/auf \+ dativo: ¿dónde\?.*liegt \(liegen\)/);
+    expect(gaps('Ich gebe dem Mann das Buch.')[0].reason).toContain('gebe (geben) pide dativo');
+  });
+  it('asks for the adjective ending after the article, with ein-words and der-words', () => {
+    const g = gaps('Ich sehe einen großen Hund.');
+    expect(g.map(x => [x.kind, x.answer])).toEqual([['art', 'einen'], ['adj', 'en']]);
+    expect(g[0].options).toEqual(['ein', 'eine', 'einen', 'einem', 'einer', 'eines']);
+    expect(g[0].reason).toContain('Acusativo');
+    expect(g[1]).toMatchObject({ stem: 'groß', options: ['e', 'en', 'er', 'es'] });
+    expect(gaps('Das ist ein schönes Haus.')[1].reason).toContain('-es (neutro)');
+  });
+  it('skips what is not an article: pronouns, relative clauses, verbs and «ein paar»', () => {
+    expect(gaps('Das ist gut.')).toEqual([]);
+    expect(gaps('Was meinen Sie dazu?')).toEqual([]);
+    expect(gaps('Ich muss noch ein paar Dinge erledigen.')).toEqual([]);
+    expect(gaps('Der Mann, der Klavier spielt, ist mein Bruder.').map(x => x.answer)).toEqual(['Der', 'mein']);
+    expect(C.caseSame('Dem', 'dem')).toBe(true);
+  });
+  it('builds the pool from your example sentences', () => {
+    const cards = [{ id: 'a', front: 'el autobús', back: 'der Bus', more: 'Wir fahren mit dem Bus. | Vamos en autobús.\nBis bald! | ¡Hasta pronto!' }];
+    expect(C.casePool(cards).map(x => x.de)).toEqual(['Wir fahren mit dem Bus.']);
+  });
+});
