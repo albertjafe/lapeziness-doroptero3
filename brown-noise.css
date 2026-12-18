@@ -1,0 +1,23 @@
+/* Ruido marrón: interruptor + volumen (brown-noise.js). */
+.bn { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.bn-toggle { white-space: nowrap; display: inline-flex; align-items: center; gap: 10px; flex: 0 0 auto; font: inherit; font-size: 14px; font-weight: 650; color: var(--text2); background: none; border: 0; padding: 4px 2px; min-height: 40px; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.bn-switch { position: relative; width: 38px; height: 22px; border-radius: 999px; background: var(--bg3); box-shadow: inset 0 0 0 1px var(--border2, rgba(0,0,0,.12)); transition: background .2s; flex: 0 0 auto; }
+.bn-switch i { position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .2s; }
+.bn.is-on .bn-switch { background: #8a5a35; box-shadow: none; }
+.bn.is-on .bn-switch i { transform: translateX(16px); }
+.bn.is-on .bn-toggle { color: var(--text); }
+.bn-vol { flex: 1 1 auto; width: 100%; min-width: 0; max-width: 260px; height: 22px; margin: 0; background: none; -webkit-appearance: none; appearance: none; opacity: .45; transition: opacity .2s; cursor: pointer; touch-action: pan-x; }
+.bn.is-on .bn-vol { opacity: 1; }
+.bn-vol::-webkit-slider-runnable-track { height: 4px; border-radius: 999px; background: linear-gradient(to right, #8a5a35 var(--bn-p, 35%), var(--bg3) var(--bn-p, 35%)); }
+.bn-vol::-moz-range-track { height: 4px; border-radius: 999px; background: var(--bg3); }
+.bn-vol::-moz-range-progress { height: 4px; border-radius: 999px; background: #8a5a35; }
+.bn-vol::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; margin-top: -8px; border-radius: 50%; background: #fff; border: 0; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+.bn-vol::-moz-range-thumb { width: 20px; height: 20px; border-radius: 50%; background: #fff; border: 0; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+
+/* En la ficha de Alemán de Hoy: una línea al pie. */
+.dk-hoy .bn-hoy { padding: 4px 14px 8px; border-top: 1px solid var(--border2, rgba(0,0,0,.08)); }
+html:is(.mv2-tablet, .mv2-desk) .dk-hoy .bn-hoy { padding-left: 68px; }
+
+/* En la pantalla de Alemán: tarjeta fina bajo el repaso. */
+#view-deutsch .bn-deutsch { background: var(--bg2); border: 1px solid var(--border2); border-radius: 18px; padding: 6px 16px; }
+@media (min-width: 1000px) { #view-deutsch .bn-deutsch { grid-column: 1; } }

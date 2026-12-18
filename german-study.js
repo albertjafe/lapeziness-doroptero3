@@ -1765,7 +1765,7 @@
         '<button type="button" data-dk="browse"><span aria-hidden="true">⌕</span>Buscar</button>' +
         '<button type="button" data-dk="stats"><span aria-hidden="true">▦</span>Progreso</button>' +
         '<button type="button" data-dk="settings"><span aria-hidden="true">⚙</span>Ajustes</button>' +
-      '</nav>' + decks +
+      '</nav>' + noiseHtml('bn-deutsch') + decks +
       '<div class="dk-side">' + (m.all.length ? '<button type="button" class="dk-side-card dk-listen-entry" data-dk="listen"><span class="dk-eyebrow">Escuchar y traducir</span><b>¿Qué significa?</b><small>Oyes una frase de tus ejemplos, la escribes en alemán y dices qué significa.</small></button>' +
         '<button type="button" class="dk-side-card dk-order-entry" data-dk="order"><span class="dk-eyebrow">Ordenar la frase</span><b>¿Dónde va el verbo?</b><small>Las palabras de una de tus frases, desordenadas: ponlas en orden.</small></button>' +
         '<button type="button" class="dk-side-card dk-case-entry" data-dk="cases"><span class="dk-eyebrow">El artículo y el caso</span><b>¿der, den o dem?</b><small>En tus frases faltan los artículos: elige y mira por qué.</small></button>' : '') + (s && s.mode === 'free' ? '' :
@@ -1796,6 +1796,11 @@
     if (act === 'free-resume') return ensureSession('free').then(() => paint());
     if (act === 'free-finish') return finishFromView().then(() => paint());
     if (act === 'retry') { dirty = true; if (flush()) message(''); }
+  }
+
+  // Ruido marrón de fondo (brown-noise.js): independiente del repaso y de la sesión.
+  function noiseHtml(cls) {
+    try { return root.BrownNoise ? root.BrownNoise.html(cls) : ''; } catch (e) { return ''; }
   }
 
   // ---------- Acceso desde Hoy ----------
@@ -1831,6 +1836,7 @@
         '<button type="button" onclick="GermanStudy.free()">' + (free ? 'Estudio libre en marcha' : 'Estudio libre') + '</button>' +
         '<button type="button" onclick="GermanStudy.open()">Mazos ›</button>' +
       '</div>' : '') +
+      noiseHtml('bn-hoy') +
       '</section>';
   }
   function refreshEntryPoints() {
