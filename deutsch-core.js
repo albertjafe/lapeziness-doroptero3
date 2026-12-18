@@ -644,6 +644,8 @@
       const altWords = orderSplit(alt).words.map(orderKey);
       if (same(A, altWords)) return { level: 'ok', exact: false, alt: true, answer: answer.map(w => ({ w, st: 'ok' })) };
     }
+    // Otro elemento delante con el verbo aún segundo: también es correcto.
+    if (v2Clause(A, R, (x, y) => x === y)) return { level: 'ok', exact: false, v2: true, answer: answer.map(w => ({ w, st: 'ok' })) };
     const n = A.length, m = R.length;
     const L = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
     for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = A[i] === R[j] ? 1 + L[i + 1][j + 1] : Math.max(L[i + 1][j], L[i][j + 1]);
@@ -1012,6 +1014,81 @@
   // con el género (der/die/das).
   const DE_GENDER = new Set(['der', 'die', 'das']);
   const DE_ART_ANY = new Set(['der', 'die', 'das', 'den', 'dem', 'des', 'ein', 'eine', 'einen', 'einem', 'einer', 'eines', 'kein', 'keine']);
+  // Otro orden válido (verbo en segundo lugar): en la oración principal
+  // alemana lo que manda es que el verbo conjugado vaya segundo, no qué va
+  // delante. «Morgen habe ich ein Konzert» = «Ich habe morgen ein Konzert».
+  // Si tu oración solo cambia lo de delante por algo que en la tarjeta iba
+  // detrás del verbo, y el verbo sigue segundo, vale. «Morgen ich habe…» no.
+  const V2_PRON = new Set('ich du er sie es wir ihr man mich mir dich dir ihn ihm uns euch ihnen sich'.split(' '));
+  const V2_CONJ = new Set('und aber oder denn sondern'.split(' '));
+  const V2_SUB = new Set('weil dass ob wenn als obwohl damit nachdem bevor während bis falls sodass seitdem sobald solange wie was wer wo wann warum wohin woher wieso weshalb'.split(' '));
+  const V2_NOVERB = new Set([...V2_PRON, ...V2_CONJ, ...V2_SUB, ...DE_ART_ANY, 'mein', 'meine', 'dein', 'deine', 'sein', 'seine', 'unser', 'unsere', 'ihre',
+    'nicht', 'auch', 'noch', 'schon', 'sehr', 'in', 'an', 'auf', 'mit', 'nach', 'bei', 'von', 'zu', 'aus', 'für', 'ohne', 'um', 'seit', 'vor', 'über',
+    'unter', 'hinter', 'neben', 'zwischen', 'durch', 'gegen', 'im', 'am', 'ins', 'ans', 'zum', 'zur', 'beim', 'vom']);
+  // A y R: palabras (en minúscula) de una misma oración, tuya y de la tarjeta.
+  // Devuelve los índices de R en tu orden, o null si no es un cambio válido.
+  function v2Clause(A, R, eq) {
+    const n = R.length;
+    const W = R.map(x => (typeof x === 'string' ? x : x.low));
+    if (A.length !== n || n < 3) return null;
+    let s = 0;
+    while (s < n - 2 && V2_CONJ.has(W[s]) && eq(A[s], R[s])) s++;
+    if (V2_SUB.has(W[s])) return null; // subordinada o pregunta: el orden es fijo
+    const range = (a, b) => { const o = []; for (let k = a; k < b; k++) o.push(k); return o; };
+    const seqEq = (a, ix) => a.length === ix.length && a.every((w, k) => eq(w, R[ix[k]]));
+    for (let p = s + 1; p <= Math.min(s + 4, n - 1); p++) {
+      if (V2_NOVERB.has(W[p])) continue;
+      for (let q = s + 1; q <= Math.min(s + 4, n - 1); q++) {
+        if (!eq(A[q], R[p])) continue;
+        const X = range(s, p), rest = range(p + 1, n), Z = A.slice(s, q);
+        if (seqEq(Z, X)) continue;
+        for (let pz = 0; pz + Z.length <= rest.length; pz++) {
+          if (!seqEq(Z, rest.slice(pz, pz + Z.length))) continue;
+          const left = rest.slice(0, pz).concat(rest.slice(pz + Z.length));
+          // Lo que sale de delante va donde estaba lo otro o justo tras el
+          // verbo (después de los pronombres); un pronombre, siempre tras el verbo.
+          let k0 = 0;
+          while (k0 < left.length && V2_PRON.has(W[left[k0]])) k0++;
+          const spots = X.length === 1 && V2_PRON.has(W[X[0]]) ? [k0, Math.min(pz, k0)] : [pz, k0];
+          for (const at of spots) {
+            const mid = left.slice(0, at).concat(X, left.slice(at));
+            if (seqEq(A.slice(q + 1), mid)) return range(0, s).concat(rest.slice(pz, pz + Z.length), [p], mid);
+          }
+        }
+      }
+    }
+    return null;
+  }
+  // Frase escrita: la referencia reordenada como tú (tokens de deTokens), o null.
+  function v2Variant(ans, ref) {
+    const eq = (a, r) => !!deMatch(a, r);
+    const out = [];
+    let i = 0, changed = false, start = true;
+    while (i < ref.length) {
+      let j = i;
+      while (j < ref.length - 1 && !/[,;:.!?]$/.test(ref[j].w)) j++;
+      const R = ref.slice(i, j + 1), A = ans.slice(i, j + 1);
+      const perm = A.length === R.length ? v2Clause(A, R, eq) : null;
+      if (perm && perm.some((k, t) => k !== t)) {
+        changed = true;
+        const tail = (/[^\p{L}\p{N}'-]+$/u.exec(R[R.length - 1].w) || [''])[0];
+        const strip = t => Object.assign({}, t, { w: t.w.replace(/[^\p{L}\p{N}'-]+$/u, '') });
+        const re = perm.map(k => strip(R[k]));
+        if (start) {
+          const up = t => Object.assign(t, { w: t.w[0].toUpperCase() + t.w.slice(1), c: t.c[0].toUpperCase() + t.c.slice(1) });
+          const down = t => Object.assign(t, { w: t.w.toLowerCase(), c: t.c.toLowerCase() });
+          const oldFirst = re[perm.indexOf(0)];
+          if (perm[0] !== 0 && ORDER_LOWER.has(oldFirst.low)) down(oldFirst);
+          up(re[0]);
+        }
+        re[re.length - 1].w += tail;
+        out.push(...re);
+      } else out.push(...R);
+      start = /[.!?]$/.test(ref[j].w);
+      i = j + 1;
+    }
+    return changed ? out : null;
+  }
   // Respuestas válidas que se leen del reverso: «schauen / sehen» son dos,
   // «der Zahn · die Zähne» vale con el singular, lo de entre paréntesis sobra.
   function backVariants(back) {
@@ -1084,7 +1161,14 @@
     if (!ans.length) return { level: 'empty', answer: [], reference: deTokens(reference).map(t => ({ w: t.w, st: 'missing' })), notes: [], issues: {} };
     const refs = (Array.isArray(reference) ? reference : [reference]).concat(String(accept || '').split('\n').map(x => x.trim()).filter(Boolean));
     let best = null;
-    refs.forEach((r, k) => { const res = scoreOne(ans, deTokens(r), word, dict); res.alt = k > 0 && !(Array.isArray(reference) && k < reference.length) ? r : ''; if (!best || res.cost < best.cost) best = res; });
+    refs.forEach((r, k) => {
+      const toks = deTokens(r);
+      const res = scoreOne(ans, toks, word, dict); res.alt = k > 0 && !(Array.isArray(reference) && k < reference.length) ? r : '';
+      if (!best || res.cost < best.cost) best = res;
+      // Frase: también vale con otro elemento delante si el verbo sigue segundo.
+      const v2 = !word && !dict ? v2Variant(ans, toks) : null;
+      if (v2) { const alt = scoreOne(ans, v2, word, dict); alt.alt = res.alt; alt.v2 = true; if (alt.cost < best.cost) best = alt; }
+    });
     const is = best.issues;
     const big = is.order + is.extra + is.missing + (is.article || 0);
     best.level = best.gender ? 'off' : !best.cost ? 'ok' : !big && !is.typo && is.case + is.umlaut + is.comma <= 2 ? 'close' : big <= 1 && best.cost <= 3 ? 'close' : 'off';
