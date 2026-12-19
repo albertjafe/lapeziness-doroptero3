@@ -7673,8 +7673,13 @@ function hechoCurrentSolidezValue(entity, isMovement) {
   if (historyValue != null) return normalizeSolVal(historyValue);
   if (entity.sol == null) return null;
   const raw = Number(entity.sol);
-  if (!Number.isFinite(raw) || raw <= 0) return null;
-  return normalizeSolVal(isMovement && raw <= 10 ? raw * 10 : raw);
+  // sol: 1 es el valor de partida de toda obra o movimiento nuevo (catálogo,
+  // «Añadir movimiento»…): no es una medida (SolidityModel lo trata igual).
+  if (!Number.isFinite(raw) || raw <= 0 || raw === 1) return null;
+  // Escala antigua 1–10 → %. Antes un movimiento se multiplicaba dos veces
+  // (×10 aquí y otra vez en normalizeSolVal): sol 1 salía como 100 %.
+  if (raw <= 10) return paseClampPct(raw * 10);
+  return paseClampPct(raw);
 }
 
 function hechoSelectSolidez(position, button) {
