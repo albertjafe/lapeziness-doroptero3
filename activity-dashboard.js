@@ -3,7 +3,9 @@
 
   const CARD_ID = 'activityDailyCard';
   const MODAL_ID = 'activityTimelineModal';
-  const state = { date: '', rows: [], summary: null, loading: false, error: '' };
+  const state = { date: '', rows: [], summary: null, loading: false, error: '', fetchedAt: 0 };
+  // Volver a la pestaña no vuelve a pedir el día si se pidió hace menos de 10 min (cuota de descarga de Supabase).
+  const VISIBLE_REFRESH_MS = 10 * 60 * 1000;
 
   function todayKey() {
     const now = new Date();
@@ -214,6 +216,7 @@
     ensureCard();
     renderCard();
     try {
+      state.fetchedAt = Date.now();
       state.rows = await fetchRows(day);
       state.summary = window.ActivityCore.summarize(state.rows);
     } catch (error) {
@@ -257,7 +260,9 @@
     }
     loadDay(todayKey(), false);
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') loadDay(todayKey(), true);
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() - state.fetchedAt < VISIBLE_REFRESH_MS) return;
+      loadDay(todayKey(), true);
     });
   }
 
