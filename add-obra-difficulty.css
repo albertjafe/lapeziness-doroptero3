@@ -1,0 +1,204 @@
+/* Añadir obra · dificultad técnica estimada (v575). Capa final: va al final del <body>. */
+
+#modalAddObra .aod {
+  --aod-thumb: 28px;
+  display: block;
+  padding: 2px 2px 4px;
+}
+
+#modalAddObra .aod-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 24px;
+}
+
+#modalAddObra .aod-label {
+  font-family: var(--ui-font, -apple-system, BlinkMacSystemFont, sans-serif);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--text3);
+}
+
+#modalAddObra .aod-reset {
+  min-height: 0;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  font-family: var(--ui-font, -apple-system, BlinkMacSystemFont, sans-serif);
+  font-size: 12px;
+  color: var(--accent);
+  cursor: pointer;
+}
+#modalAddObra .aod-reset[hidden] { display: none; }
+
+#modalAddObra .aod-main {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin: 8px 0 14px;
+}
+
+#modalAddObra .aod-value {
+  flex: 0 0 auto;
+  min-width: 96px;
+  font-family: 'Cormorant Garamond', serif;
+  font-size: 52px;
+  font-weight: 600;
+  line-height: .95;
+  letter-spacing: -.02em;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+#modalAddObra .aod-value small {
+  margin-left: 3px;
+  font-size: 20px;
+  font-weight: 500;
+  color: var(--text3);
+  letter-spacing: 0;
+}
+#modalAddObra .aod[data-state="empty"] .aod-value { color: var(--text3); }
+
+#modalAddObra .aod-meta { min-width: 0; }
+#modalAddObra .aod-level {
+  font-family: var(--ui-font, -apple-system, BlinkMacSystemFont, sans-serif);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+}
+#modalAddObra .aod[data-state="empty"] .aod-level { color: var(--text2); font-weight: 500; }
+#modalAddObra .aod-source {
+  margin-top: 4px;
+  font-family: var(--ui-font, -apple-system, BlinkMacSystemFont, sans-serif);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text3);
+}
+
+/* Deslizador: pista ancha con relleno que sigue al valor (--fp) y botón táctil grande. */
+#modalAddObra .aod-range {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: var(--aod-thumb);
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  touch-action: pan-y;
+  --fp: 50%;
+}
+#modalAddObra .aod-range:focus { outline: none; }
+#modalAddObra .aod-range::-webkit-slider-runnable-track {
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(to right,
+    var(--accent) 0%, var(--accent) var(--fp),
+    color-mix(in srgb, var(--text3) 22%, var(--bg3)) var(--fp), color-mix(in srgb, var(--text3) 22%, var(--bg3)) 100%);
+}
+#modalAddObra .aod-range::-moz-range-track {
+  height: 8px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text3) 22%, var(--bg3));
+}
+#modalAddObra .aod-range::-moz-range-progress {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--accent);
+}
+#modalAddObra .aod-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: var(--aod-thumb);
+  height: var(--aod-thumb);
+  margin-top: calc((8px - var(--aod-thumb)) / 2);
+  border-radius: 50%;
+  background: var(--bg2);
+  border: 2px solid var(--accent);
+  box-shadow: 0 2px 8px rgba(0,0,0,.18);
+}
+#modalAddObra .aod-range::-moz-range-thumb {
+  width: calc(var(--aod-thumb) - 4px);
+  height: calc(var(--aod-thumb) - 4px);
+  border-radius: 50%;
+  background: var(--bg2);
+  border: 2px solid var(--accent);
+  box-shadow: 0 2px 8px rgba(0,0,0,.18);
+}
+#modalAddObra .aod[data-state="empty"] .aod-range::-webkit-slider-runnable-track {
+  background: color-mix(in srgb, var(--text3) 22%, var(--bg3));
+}
+#modalAddObra .aod[data-state="empty"] .aod-range::-moz-range-progress { background: transparent; }
+#modalAddObra .aod[data-state="empty"] .aod-range::-webkit-slider-thumb { border-color: var(--text3); }
+#modalAddObra .aod[data-state="empty"] .aod-range::-moz-range-thumb { border-color: var(--text3); }
+#modalAddObra .aod-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent); }
+
+/* Números y tramos alineados con las posiciones reales del botón (medio botón a cada lado). */
+#modalAddObra .aod-ticks,
+#modalAddObra .aod-bands {
+  padding: 0 calc(var(--aod-thumb) / 2);
+  font-family: var(--ui-font, -apple-system, BlinkMacSystemFont, sans-serif);
+}
+#modalAddObra .aod-ticks {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  font-size: 10px;
+  color: var(--text3);
+  font-variant-numeric: tabular-nums;
+}
+#modalAddObra .aod-ticks span { width: 0; display: flex; justify-content: center; }
+#modalAddObra .aod-bands {
+  display: grid;
+  grid-template-columns: 2.5fr 3.3fr 2.2fr 1fr;
+  margin-top: 8px;
+  font-size: 10px;
+  color: var(--text3);
+}
+#modalAddObra .aod-bands span {
+  padding-top: 5px;
+  border-top: 2px solid color-mix(in srgb, var(--text3) 20%, transparent);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#modalAddObra .aod-bands span + span { margin-left: 3px; }
+#modalAddObra .aod-bands span.is-on {
+  color: var(--accent);
+  font-weight: 600;
+  border-top-color: var(--accent);
+}
+
+/* Duración en su propia fila, compacta. */
+#modalAddObra .aod-dur {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border2);
+}
+#modalAddObra .aod-dur-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--ui-font, -apple-system, BlinkMacSystemFont, sans-serif);
+  font-size: 13px;
+  color: var(--text3);
+}
+#modalAddObra .aod-dur-field .modal-input {
+  width: 110px;
+  margin: 0;
+  text-align: center;
+}
+
+@media (max-width: 700px) {
+  #modalAddObra .aod-main { gap: 14px; }
+  #modalAddObra .aod-value { min-width: 84px; font-size: 44px; }
+  #modalAddObra .aod-bands { font-size: 9px; }
+}

@@ -41,7 +41,7 @@ function label(score){
 }
 function confidenceLabel(value){ return value==='high'?'alta':value==='medium'?'media':'baja'; }
 function sourceLabel(value){
-  const labels={manual:'Tu valoración',curated:'Catálogo curado','catalog-rule':'Estimación por repertorio','derived-work':'Derivada de la obra',legacy:'Valor antiguo'};
+  const labels={manual:'Tu valoración',curated:'Catálogo curado','catalog-rule':'Estimación por repertorio','genre-rule':'Estimación por tipo de obra','derived-work':'Derivada de la obra',legacy:'Valor antiguo'};
   return labels[value]||'Estimación';
 }
 function aggregateMovements(items){
@@ -138,6 +138,31 @@ const CHOPIN_OP10=[9.1,8.1,7.6,8.8,8.7,8.9,8.5,8.4,8.6,8.6,8.0,8.2];
 const CHOPIN_OP25=[7.7,8.8,7.8,8.3,8.0,9.0,8.9,8.2,7.6,8.7,9.2,8.9];
 const LISZT_TRANSC=[7.8,8.6,6.4,9.2,9.5,8.3,8.5,9.1,8.0,8.7,8.7,9.3];
 const SCHUBERT_SONATA_BY_D={'664':6.4,'784':6.8,'840':7.2,'845':7.3,'850':7.8,'894':7.1,'958':8.0,'959':8.1,'960':7.8};
+// Conciertos para piano de Mozart (n.º 1–27) por número y por K. Estimación propia, confianza baja-media.
+const MOZART_CONCERTOS={1:5.0,2:5.0,3:5.1,4:5.0,5:6.2,6:6.0,7:5.2,8:6.0,9:7.2,10:7.0,11:6.3,12:6.2,13:6.5,14:6.8,15:7.8,16:7.2,17:7.0,18:7.1,19:7.4,20:7.3,21:7.4,22:7.4,23:6.9,24:7.4,25:7.5,26:7.2,27:6.9};
+const MOZART_CONCERTO_BY_K={'37':1,'39':2,'40':3,'41':4,'175':5,'238':6,'242':7,'246':8,'271':9,'365':10,'413':11,'414':12,'415':13,'449':14,'450':15,'451':16,'453':17,'456':18,'459':19,'466':20,'467':21,'482':22,'488':23,'491':24,'503':25,'537':26,'595':27};
+const BEETHOVEN_CONCERTOS={1:7.6,2:7.2,3:7.9,4:8.3,5:8.6};
+const BEETHOVEN_CONCERTO_BY_OP={'15':1,'19':2,'37':3,'58':4,'73':5};
+const CONCERTO_RE=/(?:concerto|concierto|konzert)/;
+function concertoNumber(title){
+  const m=title.match(/(?:concerto|concierto|konzert)(?: para piano| for piano| fur klavier)?(?: y orquesta)?(?: no| o|\s)*(\d{1,2})\b/);
+  return m?Number(m[1]):null;
+}
+// Último recurso: solo el tipo de obra (sin compositor reconocido o sin regla). Confianza baja.
+const GENRE_RULES=[
+  [/sonatina/,4.6],[/minuet|minueto|menuet/,4.2],[/album|kinderszenen|para ninos|for children/,4.4],
+  [/toccata|tocata/,8.4],[/etude|estudio|etuede/,8.0],[/ballade|balada/,8.3],[/scherzo/,8.0],
+  [/rhapsod|rapsodia/,8.0],[/polonaise|polonesa/,7.8],[/concerto|concierto|konzert/,7.8],
+  [/variation|variacion/,7.2],[/fantas/,7.4],[/sonata/,7.0],[/fugue|fuga/,6.7],[/suite|partita/,6.8],
+  [/impromptu/,6.6],[/prelude|preludio/,6.4],[/nocturne|nocturno/,6.2],[/mazurka/,5.9],
+  [/waltz|vals|valse/,5.8],[/song without words|romanza sin palabras|lied ohne worte/,5.6],[/invention|invencion/,5.0]
+];
+function genreEstimate(work){
+  const title=norm([work&&work.name,work&&work.title].filter(Boolean).join(' '));
+  if(!title) return null;
+  for(const [re,score] of GENRE_RULES) if(re.test(title)) return {score,confidence:'low'};
+  return null;
+}
 function numberMatch(text,patterns){ for(const pattern of patterns){const m=text.match(pattern);if(m)return Number(m[1]);} return null; }
 function familyEstimate(work){
   const composer=norm(work&&work.composer);
@@ -147,9 +172,13 @@ function familyEstimate(work){
   if(/mozart/.test(composer)&&/sonata/.test(title)){const n=numberMatch(title,[/sonata(?: para piano)?(?: no)?\s*(\d+)/,/piano sonata(?: no)?\s*(\d+)/]);if(n&&MOZART_SONATAS[n-1])return{score:MOZART_SONATAS[n-1],confidence:'medium'};}
   if(/chopin/.test(composer)&&/(?:etude|estudio)/.test(title)){const op=numberMatch(title,[/op\s*(10|25)/]);const no=numberMatch(title,[/no\s*(\d+)/]);const list=op===10?CHOPIN_OP10:op===25?CHOPIN_OP25:null;if(list&&no&&list[no-1])return{score:list[no-1],confidence:'high'};}
   if(/liszt/.test(composer)&&/transcend|execution transcendante/.test(title)){const no=numberMatch(title,[/no\s*(\d+)/,/transcendental etude\s*(\d+)/]);if(no&&LISZT_TRANSC[no-1])return{score:LISZT_TRANSC[no-1],confidence:'high'};}
+  if(/mozart/.test(composer)&&CONCERTO_RE.test(title)){const k=title.match(/\bk\.?\s*v?\s*(\d{2,3})\b/);const n=(k&&MOZART_CONCERTO_BY_K[k[1]])||concertoNumber(title);if(n&&MOZART_CONCERTOS[n])return{score:MOZART_CONCERTOS[n],confidence:'low'};return{score:7.2,confidence:'low'};}
+  if(/beethoven/.test(composer)&&CONCERTO_RE.test(title)&&!/violin|violon|triple/.test(title)){const op=title.match(/\bop\.?\s*(\d{2})\b/);const n=(op&&BEETHOVEN_CONCERTO_BY_OP[op[1]])||concertoNumber(title);if(n&&BEETHOVEN_CONCERTOS[n])return{score:BEETHOVEN_CONCERTOS[n],confidence:'medium'};}
   if(/schubert/.test(composer)&&/sonata/.test(title)){const d=title.match(/\bd\s*([0-9]{3})\b/);if(d&&SCHUBERT_SONATA_BY_D[d[1]])return{score:SCHUBERT_SONATA_BY_D[d[1]],confidence:'medium'};}
   let score=null,confidence='low';
   if(/bach/.test(composer)){if(/well-tempered|clave bien temperado|prelude and fugue|preludio y fuga/.test(title))score=6.7;else if(/partita|english suite|suite inglesa/.test(title))score=6.9;else if(/french suite|suite francesa/.test(title))score=5.9;else if(/goldberg/.test(title))score=8.2;else score=6.4;}
+  else if(/mozart/.test(composer))score=/variation|variacion/.test(title)?6.4:6.0;
+  else if(/beethoven/.test(composer))score=/variation|variacion/.test(title)?7.6:/bagatel/.test(title)?5.8:7.2;
   else if(/haydn/.test(composer))score=/sonata/.test(title)?6.0:6.3;
   else if(/chopin/.test(composer)){if(/ballade|balada/.test(title))score=8.8;else if(/scherzo/.test(title))score=8.5;else if(/polonaise|polonesa/.test(title))score=8.1;else if(/sonata/.test(title))score=8.6;else if(/nocturne|nocturno/.test(title))score=6.3;else score=7.2;}
   else if(/liszt/.test(composer)){if(/sonata/.test(title))score=9.3;else if(/mephisto/.test(title))score=9.0;else if(/funerailles/.test(title))score=8.4;else if(/liebestraum/.test(title))score=6.4;else score=8.2;}
@@ -196,8 +225,13 @@ function resolve(work){
   const manual=manualValue(work);if(manual)return manual;
   const exact=exactMatch(work);if(exact)return exact;
   const family=familyEstimate(work);if(family)return{score:round1(family.score),source:'catalog-rule',confidence:family.confidence||'low',model:MODEL_VERSION,movementScores:null,profile:null};
-  const legacy=num(work.dificultad??work.difficulty);if(legacy!=null)return{score:round1(clamp(legacy,1,10)),source:'legacy',confidence:'low',model:MODEL_VERSION,movementScores:null,profile:null};
-  return null;
+  // Un valor guardado sin fuente (o «legacy») es del usuario de antes: manda sobre la regla por tipo.
+  // Uno que ya venía de una estimación se vuelve a estimar.
+  const legacy=num(work.dificultad??work.difficulty);const storedSource=String(work.dificultadFuente||work.difficultySource||'').toLowerCase();
+  const legacyResult=legacy!=null?{score:round1(clamp(legacy,1,10)),source:'legacy',confidence:'low',model:MODEL_VERSION,movementScores:null,profile:null}:null;
+  if(legacyResult&&(!storedSource||storedSource==='legacy'))return legacyResult;
+  const genre=genreEstimate(work);if(genre)return{score:round1(genre.score),source:'genre-rule',confidence:'low',model:MODEL_VERSION,movementScores:null,profile:null};
+  return legacyResult;
 }
 function resolveMovement(work,movement,index){
   const manual=manualValue(movement);if(manual)return manual;

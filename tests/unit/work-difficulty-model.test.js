@@ -77,4 +77,18 @@ describe('WorkDifficultyModel', () => {
     expect(result.source).toBe('catalog-rule');
     expect(result.confidence).toBe('medium');
   });
+  it('estimates Mozart and Beethoven concertos by number, K or opus (Añadir obra, v575)', () => {
+    expect(model.resolve({ composer: 'Wolfgang Amadeus Mozart', name: 'Piano Concerto No. 14 in E-flat major, K. 449' }).score).toBe(6.8);
+    expect(model.resolve({ composer: 'Mozart', name: 'Piano Concerto in A major, K. 488' }).score).toBe(6.9);
+    expect(model.resolve({ composer: 'Mozart', name: 'Piano Concerto No. 15, K. 450' }).source).toBe('curated');
+    expect(model.resolve({ composer: 'Beethoven', name: 'Piano Concerto No. 4 in G major, Op. 58' }).score).toBe(8.3);
+  });
+
+  it('falls back to the kind of work, but never over a value the user typed before', () => {
+    const genre = model.resolve({ composer: 'Alguien', name: 'Nocturno en mi menor' });
+    expect(genre).toMatchObject({ score: 6.2, source: 'genre-rule', confidence: 'low' });
+    expect(model.resolve({ composer: 'Alguien', name: 'Nocturno', dificultad: 4 }).source).toBe('legacy');
+    expect(model.resolve({ composer: 'Alguien', name: 'Nocturno', dificultad: 6.2, dificultadFuente: 'genre-rule' }).source).toBe('genre-rule');
+    expect(model.resolve({ composer: 'Alguien', name: 'Cosa' })).toBeNull();
+  });
 });

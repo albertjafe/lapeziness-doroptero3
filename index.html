@@ -915,16 +915,25 @@
     <input class="modal-input" id="newObraName" placeholder="título" type="text">
     <input class="modal-input" id="newObraComposer" placeholder="compositor" type="text">
     <div id="modalTipoObraExtra">
-      <div class="add-obra-quick-grid two">
-        <div>
-          <div class="hecho-field-label">Dificultad <span id="newObraDificultadVal" style="color:var(--accent);font-weight:600">3</span>/10</div>
-          <input type="range" class="estado-slider" id="newObraDificultad" min="1" max="10" step="1" value="3"
-            style="color:var(--accent)" oninput="document.getElementById('newObraDificultadVal').textContent=this.value;updateAddObraPrediccion()">
+      <div class="aod" id="addObraDif" data-state="empty">
+        <div class="aod-top">
+          <div class="aod-label">Dificultad técnica</div>
+          <button type="button" class="aod-reset" id="newObraDifReset" hidden>Volver a la estimación</button>
         </div>
-        <div>
-          <div class="hecho-field-label">Duración (min)</div>
-          <input class="modal-input add-obra-mini-input" id="newObraDuracion" type="number" min="1" max="180" placeholder="opcional" oninput="updateAddObraPrediccion()">
+        <div class="aod-main">
+          <div class="aod-value"><span id="newObraDificultadVal">–</span><small>/10</small></div>
+          <div class="aod-meta">
+            <div class="aod-level" id="newObraDifLevel">Sin estimar</div>
+            <div class="aod-source" id="newObraDifSource">Elige una obra del catálogo o escribe título y compositor.</div>
+          </div>
         </div>
+        <input type="range" class="aod-range" id="newObraDificultad" min="1" max="10" step="0.1" value="5.5" aria-label="Dificultad técnica de 1 a 10">
+        <div class="aod-ticks" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span><span>10</span></div>
+        <div class="aod-bands" aria-hidden="true"><span>Intermedia</span><span>Avanzada</span><span>Superior</span><span>Virtuosa</span></div>
+      </div>
+      <div class="aod-dur">
+        <label class="aod-label" for="newObraDuracion">Duración</label>
+        <div class="aod-dur-field"><input class="modal-input add-obra-mini-input" id="newObraDuracion" type="number" inputmode="numeric" min="1" max="180" placeholder="opcional" oninput="updateAddObraPrediccion()"><span>min</span></div>
       </div>
       <div class="hecho-field-label legacy-solidez-field" style="margin-top:4px;display:none">Solidez inicial · <span id="newObraSolidezVal" style="color:var(--accent);font-weight:600">10%</span></div>
       <input type="range" class="estado-slider" id="newObraSolidez" min="0" max="100" step="5" value="10"
@@ -2589,7 +2598,7 @@
 <script src="push-client.js?v=530"></script>
 <script src="crono-state-store.js?v=397"></script>
 <script src="study-edit.js?v=505"></script>
-<script src="app.js?v=564"></script>
+<script src="app.js?v=575"></script>
 <script src="manual-study-activity.js?v=511"></script>
 <script src="chamber-factor-migration.js?v=430"></script>
 <script src="obra-grouping-migration.js?v=515"></script>
@@ -2630,6 +2639,7 @@
 <script src="effort-incentives-ui.js?v=553"></script>
 <script src="metronome.js?v=368"></script>
 <script src="study-ledger-sync.js?v=434"></script>
+<script src="add-obra-difficulty.js?v=575"></script>
 
 
 <!-- Última capa de escritorio Windows: al final para ganar a los estilos inyectados en <head>. -->
@@ -2639,6 +2649,7 @@
 <link rel="stylesheet" href="body-log.css?v=501">
 <link rel="stylesheet" href="caprichos.css?v=552">
 <link rel="stylesheet" href="settings.css?v=464">
+<link rel="stylesheet" href="add-obra-difficulty.css?v=575">
 <link rel="stylesheet" href="device-recovery.css?v=482">
 <!-- Última capa del iPad: al final para ganar a las capas antiguas (como desktop-app.css). -->
 <link rel="stylesheet" href="ipad-app.css?v=512">
