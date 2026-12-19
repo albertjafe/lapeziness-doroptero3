@@ -566,3 +566,31 @@ describe('Deutsch article and case', () => {
     expect(C.casePool(cards).map(x => x.de)).toEqual(['Wir fahren mit dem Bus.']);
   });
 });
+
+describe('Deutsch another valid word order (verb second)', () => {
+  const ref = 'Morgen habe ich ein Konzert, deshalb übe ich heute.';
+  it('accepts the subject first when the card puts the time first, and the other way round', () => {
+    const a = C.checkGerman('Ich habe morgen ein Konzert, deshalb übe ich heute.', ref, '');
+    expect(a.level).toBe('ok');
+    expect(a.v2).toBe(true);
+    const b = C.checkGerman('Morgen habe ich ein Konzert, deshalb übe ich heute.', 'Ich habe morgen ein Konzert, deshalb übe ich heute.', '');
+    expect(b.level).toBe('ok');
+    expect(C.checkGerman('Mit dir gehe ich heute ins Kino.', 'Ich gehe heute mit dir ins Kino.', '').level).toBe('ok');
+    expect(C.checkGerman('Aber heute habe ich Zeit.', 'Aber ich habe heute Zeit.', '').level).toBe('ok');
+  });
+  it('still marks a verb that is no longer second, and keeps the other checks', () => {
+    for (const bad of ['Morgen ich habe ein Konzert, deshalb übe ich heute.', 'Ich morgen habe ein Konzert, deshalb übe ich heute.', 'Ich habe morgen ein Konzert, deshalb ich übe heute.'])
+      expect(C.checkGerman(bad, ref, '').level).not.toBe('ok');
+    expect(C.checkGerman('Mit dir gehe heute ich ins Kino.', 'Ich gehe heute mit dir ins Kino.', '').level).not.toBe('ok');
+    expect(C.checkGerman('Weil morgen ich ein Konzert habe.', 'Weil ich morgen ein Konzert habe.', '').level).not.toBe('ok');
+    expect(C.checkGerman('Du kommst wann?', 'Wann kommst du?', '').level).not.toBe('ok');
+    const caps = C.checkGerman('ich habe Morgen ein konzert, deshalb übe ich heute.', ref, '');
+    expect(caps.notes.join(' ')).toMatch(/Konzert/);
+    expect(caps.notes.join(' ')).toMatch(/minúscula: morgen/);
+    expect(C.checkGerman('Ich habe morgen ein Konzert deshalb übe ich heute.', ref, '').notes.join(' ')).toMatch(/coma/);
+  });
+  it('the order exercise accepts it too', () => {
+    expect(C.checkOrder('ich habe morgen ein Konzert'.split(' '), 'Morgen habe ich ein Konzert'.split(' '), []).level).toBe('ok');
+    expect(C.checkOrder('morgen ich habe ein Konzert'.split(' '), 'Morgen habe ich ein Konzert'.split(' '), []).level).not.toBe('ok');
+  });
+});
