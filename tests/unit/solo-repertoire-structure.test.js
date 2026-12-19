@@ -74,3 +74,17 @@ describe('Mozart piano concertos',()=>{
     expect(quartet&&/Concerto/.test(quartet.title)).toBeFalsy();
   });
 });
+
+describe('Ravel Daphnis et Chloé (arr. Maltempo)',()=>{
+  const Catalog=require('../../work-catalog.js');
+  const Difficulty=require('../../work-difficulty-model.js');
+  it('is found, has its three sections and a difficulty estimate',()=>{
+    const works=Catalog.getCatalog();
+    const hit=Catalog.searchWorks(works,'dafnis y cloe',1)[0];
+    expect(hit.title).toContain('Maltempo');
+    expect(hit.duration).toBeGreaterThan(0);
+    const name=Catalog.displayTitle(hit);
+    expect(Core.matchWorkStructure({composer:hit.composer,name}).movements.map(m=>m.name)).toEqual(['I. Lever du jour','II. Pantomime','III. Danse générale']);
+    expect(Difficulty.resolve({composer:hit.composer,name}).score).toBe(9.4);
+  });
+});
