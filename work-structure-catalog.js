@@ -75,14 +75,24 @@
     for(const pattern of patterns){const match=n.match(pattern);if(match)return Number(match[1]);}
     return null;
   }
+  // Un concierto solo casa con un concierto (y con su mismo número): «Piano Concerto No. 2» no puede ganar a «No. 20».
+  function isConcerto(value){ return /\b(concerto|concierto|konzert)\b/.test(normalize(value)); }
+  function explicitConcertoNumber(value){
+    const match=normalize(value).match(/\b(?:concerto|concierto|konzert)\b(?: [a-z]+){0,4}? n (\d+)\b/);
+    return match?Number(match[1]):null;
+  }
   function scoreCandidate(entry, composer, title) {
     const query=normalize(`${composer||''} ${title||''}`); if(!query) return 0;
     const querySonata=explicitSonataNumber(query);
+    const queryConcerto=isConcerto(query),queryConcertoNumber=explicitConcertoNumber(query);
     const candidates=[entry.title].concat(entry.aliases||[]).map(alias=>normalize(`${entry.composer} ${alias}`));
     let best=0;
     candidates.forEach(candidate=>{
       const candidateSonata=explicitSonataNumber(candidate);
       if(querySonata!=null&&candidateSonata!=null&&querySonata!==candidateSonata)return;
+      if(queryConcerto!==isConcerto(candidate))return;
+      const candidateConcertoNumber=explicitConcertoNumber(candidate);
+      if(queryConcertoNumber!=null&&candidateConcertoNumber!=null&&queryConcertoNumber!==candidateConcertoNumber)return;
       if(query===candidate) best=Math.max(best,100);
       if(query.includes(candidate)||candidate.includes(query)) best=Math.max(best,92);
       const q=tokens(query),c=tokens(candidate),common=Array.from(q).filter(token=>c.has(token)).length;
