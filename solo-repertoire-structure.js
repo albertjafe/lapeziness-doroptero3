@@ -112,6 +112,7 @@ add('Brahms','Piano Sonata No. 2',4,['brahms op 2','brahms sonata 2']);
 add('Brahms','Piano Sonata No. 3',5,['brahms op 5','brahms sonata 3']);
 const schubertCounts={'D 664':3,'D 784':3,'D 840':4,'D 845':4,'D 850':4,'D 894':4,'D 958':4,'D 959':4,'D 960':4};
 Object.entries(schubertCounts).forEach(([catalog,count])=>add('Schubert',`Piano Sonata, ${catalog}`,count,[`schubert ${catalog}`]));
+add('Ravel','Daphnis et Chloé: Suite No. 2 (arr. Vincenzo Maltempo)',3,['ravel daphnis suite 2','daphnis et chloe maltempo'],['I. Lever du jour','II. Pantomime','III. Danse générale']);
 add('Ravel','Sonatine, M. 40',3,['ravel sonatine','ravel sonatina','m 40'],['I. Modéré','II. Mouvement de menuet','III. Animé']);
 add('Rachmaninov','Piano Sonata No. 1',3,['rachmaninov op 28','rachmaninoff op 28']);
 add('Rachmaninov','Piano Sonata No. 2',3,['rachmaninov op 36','rachmaninoff op 36']);

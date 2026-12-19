@@ -123,6 +123,8 @@ add(/rachmaninov|rachmaninoff/i,/preludio.*23.*5/i,8.1);
 add(/rachmaninov|rachmaninoff/i,/preludio.*32.*5/i,6.5);
 add(/rachmaninov|rachmaninoff/i,/corelli|op\.?\s*42/i,8.2);
 add(/ravel/i,/jeux d.?eau|juegos de agua/i,8.3);
+// Daphnis et Chloé, Suite n.º 2, arr. Vincenzo Maltempo (Ries & Erler): transcripción orquestal densa, al nivel de Gaspard/La Valse; estimación propia.
+add(/ravel/i,/daphnis/i,9.4,null,'medium',{digital:9.3,coordination:9.4,spatial:9.2,density:9.6,endurance:9.0});
 add(/scarlatti/i,/k\.?\s*502\b/i,7.2,null,'medium');
 add(/scarlatti/i,/k\.?\s*1\b/i,5.5,null,'medium');
 add(/schumann/i,/concierto.*op\.?\s*54|piano concerto.*54/i,8.1,[8.3,6.6,8.2]);
