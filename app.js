@@ -1,7 +1,7 @@
 // ─── DATA ───────────────────────────────────────────────────────────────────
 
 const DB_KEY = 'alberto_piano_v2';
-const APP_VERSION = '2026-12-18-orden-v2-v575';
+const APP_VERSION = '2026-12-19-orden-v2-v576';
 // Auth & sync globals — declared with var to avoid TDZ errors
 var _authMode = 'login';
 var _sbClient = null;
@@ -11709,10 +11709,7 @@ function openAddObra() {
   document.getElementById('newObraComposer').value = '';
   const durEl = document.getElementById('newObraDuracion');
   if (durEl) durEl.value = '';
-  const difInput = document.getElementById('newObraDificultad');
-  if (difInput) difInput.value = 3;
-  const difVal = document.getElementById('newObraDificultadVal');
-  if (difVal) difVal.textContent = '3';
+  if (window.AddObraDifficulty) window.AddObraDifficulty.reset();
   const solInput = document.getElementById('newObraSolidez');
   if (solInput) {
     solInput.value = 10;
@@ -11777,8 +11774,8 @@ function addObra() {
   const isActividad = modalTipoSelected === 'actividad';
   const isRecuperacion = modalTipoSelected === 'recuperacion';
   const duracionVal = parseInt(document.getElementById('newObraDuracion')?.value || '', 10);
-  const dificultadRaw = parseInt(document.getElementById('newObraDificultad')?.value || '3', 10);
-  const dificultadVal = Math.max(1, Math.min(10, Number.isFinite(dificultadRaw) ? dificultadRaw : 3));
+  // Dificultad: la estimación del modelo o tu valoración (AddObraDifficulty); null si no hay ninguna.
+  const dif = !isActividad && window.AddObraDifficulty ? window.AddObraDifficulty.value() : null;
   const solidezRaw = parseInt(document.getElementById('newObraSolidez')?.value || '10', 10);
   const solidezPct = Math.max(0, Math.min(100, Number.isFinite(solidezRaw) ? solidezRaw : 10));
   const entry = {
@@ -11787,7 +11784,12 @@ function addObra() {
     composer: isActividad ? '' : (composer || '—'),
     tipo: isActividad ? 'actividad' : 'obra',
     origen: isRecuperacion ? 'recuperacion' : null,
-    dificultad: isActividad ? null : dificultadVal,
+    dificultad: dif ? dif.score : null,
+    ...(dif ? {
+      dificultadFuente: dif.source,
+      dificultadConfianza: dif.confidence,
+      dificultadModelo: (window.WorkDifficultyModel && window.WorkDifficultyModel.MODEL_VERSION) || null,
+    } : {}),
     duracion: !isActividad && duracionVal > 0 ? duracionVal : null,
     // Prior interno para lectores antiguos: el historial real nace con pases.
     sol: isActividad ? null : Math.max(1, Math.round(solidezPct / 10)),
@@ -11816,10 +11818,7 @@ function addObra() {
   if (composerEl) composerEl.value = '';
   const durEl = document.getElementById('newObraDuracion');
   if (durEl) durEl.value = '';
-  const difInput = document.getElementById('newObraDificultad');
-  if (difInput) difInput.value = 3;
-  const difValEl = document.getElementById('newObraDificultadVal');
-  if (difValEl) difValEl.textContent = '3';
+  if (window.AddObraDifficulty) window.AddObraDifficulty.reset();
   const solInput = document.getElementById('newObraSolidez');
   if (solInput) solInput.value = 10;
   const solValEl = document.getElementById('newObraSolidezVal');
@@ -14720,7 +14719,9 @@ function _obraPredHint(o, pctActual) {
 function updateAddObraPrediccion() {
   const box = document.getElementById('addObraPrediccion');
   if (!box) return;
-  const dif = parseInt((document.getElementById('newObraDificultad') || {}).value || '3', 10);
+  const dif = window.AddObraDifficulty
+    ? window.AddObraDifficulty.scoreForPrediction()
+    : parseFloat((document.getElementById('newObraDificultad') || {}).value || '3');
   const durRaw = (document.getElementById('newObraDuracion') || {}).value;
   const dur = durRaw ? parseInt(durRaw, 10) : 0;
   const sol = parseInt((document.getElementById('newObraSolidez') || {}).value || '10', 10);
