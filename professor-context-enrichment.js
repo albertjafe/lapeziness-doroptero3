@@ -50,7 +50,7 @@
 
   async function refreshDigital(force){
     if (refreshPromise) return refreshPromise;
-    if (!force && latestDigital.refreshedAt && Date.now() - new Date(latestDigital.refreshedAt).getTime() < 4 * 60 * 1000) return latestDigital;
+    if (!force && latestDigital.refreshedAt && Date.now() - new Date(latestDigital.refreshedAt).getTime() < 30 * 60 * 1000) return latestDigital;
     const client = sb();
     if (!client) return latestDigital;
     refreshPromise = (async () => {
@@ -140,5 +140,5 @@
   setTimeout(() => { refreshDigital(true); }, 1200);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { refreshDigital(false); } });
   window.addEventListener('focus', () => { refreshDigital(false); });
-  setInterval(() => refreshDigital(false), 5 * 60 * 1000);
+  setInterval(() => { if (document.visibilityState === 'visible') refreshDigital(false); }, 30 * 60 * 1000);
 })();
