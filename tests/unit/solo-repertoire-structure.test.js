@@ -51,3 +51,26 @@ describe('standard solo repertoire movement coverage',()=>{
     expect(result.work.movimientos).toEqual(custom.movimientos);
   });
 });
+
+describe('Mozart piano concertos',()=>{
+  const Catalog=require('../../work-catalog.js');
+  const works=Catalog.getCatalog();
+  it('lists the 27 numbered concertos with an approximate duration',()=>{
+    const concertos=works.filter(w=>w.composer==='Wolfgang Amadeus Mozart'&&/Concerto.*No\. \d+$/.test(w.title)&&!/J\. C\. Bach/.test(w.title));
+    expect(concertos).toHaveLength(27);
+    concertos.forEach(w=>expect(w.duration).toBeGreaterThan(0));
+    expect(Catalog.searchWorks(works,'mozart 466',1)[0].catalog).toBe('K. 466');
+    expect(Catalog.searchWorks(works,'jeunehomme',1)[0].catalog).toBe('K. 271');
+  });
+  it('matches each concerto to its own movements, never No. 2 for No. 20',()=>{
+    const m=Core.matchWorkStructure({composer:'Wolfgang Amadeus Mozart',name:'Piano Concerto No. 20 in D minor, K. 466'});
+    expect(m.title).toBe('Piano Concerto No. 20');
+    expect(m.movements.map(x=>x.name)).toEqual(['I. Allegro','II. Romance','III. Rondo. Allegro assai']);
+    expect(Core.matchWorkStructure({composer:'Mozart',name:'Concierto para piano n.º 23 en la mayor, K. 488'}).title).toBe('Piano Concerto No. 23');
+  });
+  it('does not give concerto movements to a sonata or chamber work',()=>{
+    expect(Core.matchWorkStructure({composer:'Mozart',name:'Piano Sonata No. 6 in D major, K. 284'}).title).toBe('Piano Sonata No. 6');
+    const quartet=Core.matchWorkStructure({composer:'Wolfgang Amadeus Mozart',name:'Cuarteto con piano n.º 1 en sol menor, K. 478'});
+    expect(quartet&&/Concerto/.test(quartet.title)).toBeFalsy();
+  });
+});

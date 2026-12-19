@@ -62,6 +62,40 @@ beethovenCounts.forEach((count,index)=>add('Beethoven',`Piano Sonata No. ${index
 ['K. 279','K. 280','K. 281','K. 282','K. 283','K. 284','K. 309','K. 310','K. 311','K. 330','K. 331','K. 332','K. 333','K. 457','K. 533/494','K. 545','K. 570','K. 576']
   .forEach((catalog,index)=>add('Mozart',`Piano Sonata No. ${index+1}`,3,[`mozart ${catalog}`,`mozart sonata ${index+1}`]));
 
+// Mozart · conciertos para piano (n.º 1–27 y K. 107), con los tempi de la edición.
+const mozartConcertos=[
+  [1,'K. 37',['I. Allegro','II. Andante','III. Rondeau. Allegro']],
+  [2,'K. 39',['I. Allegro spiritoso','II. Andante','III. Molto allegro']],
+  [3,'K. 40',['I. Allegro maestoso','II. Andante','III. Presto']],
+  [4,'K. 41',['I. Allegro','II. Andante','III. Molto allegro']],
+  [5,'K. 175',['I. Allegro','II. Andante ma un poco adagio','III. Allegro']],
+  [6,'K. 238',['I. Allegro aperto','II. Andante un poco adagio','III. Rondeau. Allegro']],
+  [7,'K. 242',['I. Allegro','II. Adagio','III. Rondeau. Tempo di menuetto']],
+  [8,'K. 246',['I. Allegro aperto','II. Andante','III. Rondeau. Tempo di menuetto']],
+  [9,'K. 271',['I. Allegro','II. Andantino','III. Rondeau. Presto']],
+  [10,'K. 365',['I. Allegro','II. Andante','III. Rondeau. Allegro']],
+  [11,'K. 413',['I. Allegro','II. Larghetto','III. Tempo di menuetto']],
+  [12,'K. 414',['I. Allegro','II. Andante','III. Rondeau. Allegretto']],
+  [13,'K. 415',['I. Allegro','II. Andante','III. Rondeau. Allegro']],
+  [14,'K. 449',['I. Allegro vivace','II. Andantino','III. Allegro ma non troppo']],
+  [15,'K. 450',['I. Allegro','II. Andante','III. Allegro']],
+  [16,'K. 451',['I. Allegro assai','II. Andante','III. Allegro di molto']],
+  [17,'K. 453',['I. Allegro','II. Andante','III. Allegretto – Presto']],
+  [18,'K. 456',['I. Allegro vivace','II. Andante un poco sostenuto','III. Allegro vivace']],
+  [19,'K. 459',['I. Allegro','II. Allegretto','III. Allegro assai']],
+  [20,'K. 466',['I. Allegro','II. Romance','III. Rondo. Allegro assai']],
+  [21,'K. 467',['I. Allegro maestoso','II. Andante','III. Allegro vivace assai']],
+  [22,'K. 482',['I. Allegro','II. Andante','III. Allegro – Andantino cantabile']],
+  [23,'K. 488',['I. Allegro','II. Adagio','III. Allegro assai']],
+  [24,'K. 491',['I. Allegro','II. Larghetto','III. Allegretto']],
+  [25,'K. 503',['I. Allegro maestoso','II. Andante','III. Allegretto']],
+  [26,'K. 537',['I. Allegro','II. Larghetto','III. Allegretto']],
+  [27,'K. 595',['I. Allegro','II. Larghetto','III. Allegro']],
+];
+mozartConcertos.forEach(([n,catalog,names])=>add('Mozart',n===7?'Concerto for Three Pianos No. 7':n===10?'Concerto for Two Pianos No. 10':`Piano Concerto No. ${n}`,names.length,[`mozart ${catalog}`,`mozart piano concerto ${n}`,`mozart concierto ${n}`],names));
+[[1,['I. Allegro','II. Andante','III. Tempo di menuetto']],[2,['I. Allegro','II. Tempo di menuetto']],[3,['I. Allegro','II. Rondeau. Allegretto']]]
+  .forEach(([n,names])=>add('Mozart',`Piano Concerto after J. C. Bach No. ${n}`,names.length,[`mozart k 107 no ${n}`],names));
+
 // Haydn · selección del WorkCatalog, con las sonatas bipartitas respetadas.
 const haydnCounts={'XVI:20':3,'XVI:23':3,'XVI:24':3,'XVI:32':3,'XVI:33':3,'XVI:34':3,'XVI:35':3,'XVI:37':3,'XVI:40':2,'XVI:46':3,'XVI:48':2,'XVI:49':3,'XVI:50':3,'XVI:51':2,'XVI:52':3};
 Object.entries(haydnCounts).forEach(([hob,count])=>add('Haydn',`Piano Sonata, Hob. ${hob}`,count,[`haydn hob ${hob}`,`hob ${hob}`]));
