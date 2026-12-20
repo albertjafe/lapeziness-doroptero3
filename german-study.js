@@ -341,6 +341,7 @@
       // Solo la frase que encendió la señal la apaga (la cortada también
       // avisa con «end» y no debe apagar la de la frase nueva).
       u.onend = u.onerror = () => { if (keepAlive && keepAlive.u === u) stopKeepAlive(); };
+      duckForSpeech();
       const wait = Math.max(wakeOutput(), busy ? SPEAK_CANCEL_MS : 0);
       if (keepAlive) keepAlive.u = u;
       const go = () => { speakTimer = null; try { synth.speak(u); } catch (e) { stopKeepAlive(); } };
@@ -348,6 +349,25 @@
     } catch (e) {}
   }
   if (root.speechSynthesis) try { root.speechSynthesis.addEventListener('voiceschanged', pickVoice); } catch (e) {}
+
+  // Ruido marrón: baja mientras habla la voz y vuelve después. No se fía solo
+  // de «end» (una frase cortada con cancel() no siempre avisa): mira cada
+  // 200 ms si la voz sigue hablando o va a hablar.
+  let duckWatch = null, duckAt = 0;
+  function duckForSpeech() {
+    const bn = root.BrownNoise;
+    if (!bn || typeof bn.duck !== 'function') return;
+    bn.duck();
+    duckAt = Date.now();
+    if (duckWatch) return;
+    duckWatch = setInterval(() => {
+      const synth = root.speechSynthesis;
+      const talking = speakTimer || (synth && (synth.speaking || synth.pending));
+      if (talking && Date.now() - duckAt < 120000) return;
+      clearInterval(duckWatch); duckWatch = null;
+      bn.unduck();
+    }, 200);
+  }
 
   // ---------- Repaso ----------
   let rv = null;
