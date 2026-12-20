@@ -1,4 +1,4 @@
-const CACHE = 'estudio-v579';
+const CACHE = 'estudio-v581';
 const SAFE_PROMOTION_MARKER = './__safe-promotion-v1';
 const ASSETS = [
   "./supabase-sdk-v2-116-0.js",

@@ -47,3 +47,15 @@ describe('ruido marrón', () => {
     expect(h).toContain('aria-label="Volumen del ruido marrón"');
   });
 });
+
+describe('ruido marrón · bajar al escuchar', () => {
+  it('ducks without effect when off and recovers', () => {
+    expect(B.isDucked()).toBe(false);
+    B.duck(); B.duck();
+    expect(B.isDucked()).toBe(true);
+    B.unduck(true);
+    expect(B.isDucked()).toBe(false);
+    expect(B.DUCK).toBeGreaterThan(0);
+    expect(B.DUCK).toBeLessThan(0.3);
+  });
+});
