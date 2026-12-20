@@ -41,3 +41,39 @@ test('brown noise: one switch and a volume, in German and in Today, shared state
   expect(await page.evaluate(() => BrownNoise.isOn())).toBe(false);
   await expect(hoy.getByRole('button', { name: 'Ruido marrón' })).toHaveAttribute('aria-pressed', 'false');
 });
+
+// 20-12-2026: al pulsar «Escuchar» el ruido baja mientras habla la voz y
+// vuelve después con un fundido (como el móvil con la música).
+test('brown noise: ducks while the German voice speaks and fades back', async ({ page }) => {
+  await page.addInitScript(() => {
+    // Voz simulada: «habla» 700 ms.
+    const synth = {
+      speaking: false, pending: false, _t: null,
+      getVoices: () => [], addEventListener() {},
+      cancel() { clearTimeout(this._t); this.speaking = false; },
+      speak(u) { this.speaking = true; this._t = setTimeout(() => { this.speaking = false; u.onend && u.onend(); }, 700); },
+    };
+    Object.defineProperty(window, 'speechSynthesis', { value: synth, configurable: true });
+    window.SpeechSynthesisUtterance = function (t) { this.text = t; };
+  });
+  await prepare(page);
+  await page.evaluate(() => { BrownNoise.setVolume(60); BrownNoise.start(); });
+  await page.waitForFunction(() => BrownNoise.level() > 0.17);
+  const full = await page.evaluate(() => BrownNoise.level());
+
+  await page.evaluate(() => GermanStudy._debug.speak('Ich gehe nach Hause.'));
+  expect(await page.evaluate(() => BrownNoise.isDucked())).toBe(true);
+  await page.waitForTimeout(400);
+  const low = await page.evaluate(() => BrownNoise.level());
+  expect(low).toBeLessThan(full * 0.3);
+  expect(low).toBeGreaterThan(0); // se sigue oyendo
+
+  // Termina la voz: vuelve al volumen elegido.
+  await page.waitForFunction(() => !BrownNoise.isDucked(), null, { timeout: 4000 });
+  await page.waitForFunction(f => BrownNoise.level() > f * 0.95, full, { timeout: 4000 });
+
+  // Si la frase se corta (cerrar la hoja), también vuelve.
+  await page.evaluate(() => { GermanStudy._debug.speak('Noch einmal.'); setTimeout(() => speechSynthesis.cancel(), 500); });
+  await page.waitForFunction(() => !BrownNoise.isDucked(), null, { timeout: 4000 });
+  await page.evaluate(() => BrownNoise.stop());
+});

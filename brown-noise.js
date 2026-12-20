@@ -30,6 +30,12 @@
   const FADE_S = 3;          // fundido de la vuelta del búfer
   const RAMP_S = 0.6;        // fundido al encender/apagar
   const DEFAULT_VOL = 35;    // 0–100
+  // Mientras habla la voz alemana («Escuchar», 🔊) el ruido baja, como hace el
+  // móvil con la música cuando habla el GPS, y luego vuelve con un fundido.
+  const DUCK = 0.18;         // ≈ −15 dB: se sigue oyendo, pero no tapa la voz
+  const DUCK_DOWN_S = 0.25;  // bajada rápida, antes de que empiece la voz
+  const DUCK_UP_S = 1.2;     // vuelta suave
+  const DUCK_UP_DELAY_MS = 350; // pausa tras la última palabra (frases seguidas)
 
   // ---------- Generación (pura) ----------
   // Paseo aleatorio con fuga: x += 0,02·blanco; x /= 1,02. La fuga lo mantiene
@@ -74,6 +80,8 @@
   let vol = loadVol();
   let prevSessionType = null;
   let stopTimer = null;
+  let ducked = false, unduckTimer = null;
+  const target = () => gainFor(vol) * (ducked ? DUCK : 1);
 
   function loadVol() {
     try {
@@ -123,14 +131,30 @@
     } catch (e) {}
   }
 
-  function ramp(to) {
+  function ramp(to, secs) {
     if (!ctx || !gainNode) return;
     const now = ctx.currentTime, g = gainNode.gain;
     try {
       g.cancelScheduledValues(now);
       g.setValueAtTime(g.value, now);
-      g.linearRampToValueAtTime(to, now + RAMP_S);
+      g.linearRampToValueAtTime(to, now + (secs || RAMP_S));
     } catch (e) { g.value = to; }
+  }
+
+  // Bajar mientras habla la voz. Varias llamadas seguidas no acumulan nada.
+  function duck() {
+    clearTimeout(unduckTimer); unduckTimer = null;
+    if (ducked) return;
+    ducked = true;
+    if (on) ramp(target(), DUCK_DOWN_S);
+  }
+  // Volver al volumen elegido, con un fundido, tras una pausa corta (si llega
+  // otra frase enseguida, no sube y baja entre medias).
+  function unduck(now) {
+    if (!ducked) return;
+    clearTimeout(unduckTimer);
+    const up = () => { unduckTimer = null; ducked = false; if (on) ramp(target(), DUCK_UP_S); };
+    if (now) up(); else unduckTimer = setTimeout(up, DUCK_UP_DELAY_MS);
   }
 
   function start() {
@@ -138,7 +162,7 @@
     setAudioSession(true);
     if (!ensureGraph()) { setAudioSession(false); return false; }
     on = true;
-    const go = () => ramp(gainFor(vol));
+    const go = () => ramp(target());
     if (ctx.state !== 'running') ctx.resume().then(go, go); else go();
     sync();
     return true;
@@ -164,7 +188,7 @@
     saveVol();
     if (on && ctx && gainNode) {
       const now = ctx.currentTime;
-      try { gainNode.gain.cancelScheduledValues(now); gainNode.gain.setTargetAtTime(gainFor(vol), now, 0.05); } catch (e) { gainNode.gain.value = gainFor(vol); }
+      try { gainNode.gain.cancelScheduledValues(now); gainNode.gain.setTargetAtTime(target(), now, 0.05); } catch (e) { gainNode.gain.value = target(); }
     }
     sync();
   }
@@ -209,15 +233,16 @@
     // iOS suspende el audio en segundo plano: al volver, si estaba encendido, sigue.
     doc.addEventListener('visibilitychange', () => {
       if (doc.visibilityState === 'visible' && on && ctx && ctx.state !== 'running') {
-        ctx.resume().then(() => ramp(gainFor(vol)), () => {});
+        ctx.resume().then(() => ramp(target()), () => {});
       }
     });
   }
 
   return {
-    STORE_KEY, LOOP_S, DEFAULT_VOL,
+    STORE_KEY, LOOP_S, DEFAULT_VOL, DUCK,
     brownSamples, seamlessLoop, gainFor,
-    html, sync, start, stop, toggle, setVolume,
-    isOn: () => on, volume: () => vol
+    html, sync, start, stop, toggle, setVolume, duck, unduck,
+    isOn: () => on, volume: () => vol, isDucked: () => ducked,
+    level: () => (gainNode ? gainNode.gain.value : 0)
   };
 });
