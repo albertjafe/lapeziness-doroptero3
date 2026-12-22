@@ -1,4 +1,4 @@
-const CACHE = 'estudio-v582';
+const CACHE = 'estudio-v583';
 const SAFE_PROMOTION_MARKER = './__safe-promotion-v1';
 const ASSETS = [
   "./supabase-sdk-v2-116-0.js",
@@ -47,6 +47,7 @@ const ASSETS = [
   "./caprichos.css?v=552",
   "./pase-modal.css?v=503",
   "./olas.js?v=490",
+  "./solidity-reset.js?v=582",
   "./habit-trophies.css?v=512",
   "./desktop-workspace.css?v=388",
   "./desktop-calendar-v389.css?v=389",

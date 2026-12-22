@@ -310,10 +310,12 @@
   }
 
   function normalizedWorkScore(entry) {
-    const raw = entry && (entry.inputVal != null ? entry.inputVal : entry.val);
+    const percent = Boolean(entry && entry.inputVal != null);
+    const raw = entry && (percent && !entry.correctedAt ? entry.inputVal : entry.val);
     const value = Number(raw);
     if (!Number.isFinite(value)) return null;
-    return Math.round(clamp(value > 10 ? value : value * 10, 1, 100));
+    // Con inputVal, 10 es 10 %; sin él puede ser la escala antigua 1–10.
+    return Math.round(clamp(percent || value > 10 ? value : value * 10, 1, 100));
   }
 
   function curveSessionKey(point) {

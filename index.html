@@ -935,8 +935,8 @@
         <label class="aod-label" for="newObraDuracion">Duración</label>
         <div class="aod-dur-field"><input class="modal-input add-obra-mini-input" id="newObraDuracion" type="number" inputmode="numeric" min="1" max="180" placeholder="opcional" oninput="updateAddObraPrediccion()"><span>min</span></div>
       </div>
-      <div class="hecho-field-label legacy-solidez-field" style="margin-top:4px;display:none">Solidez inicial · <span id="newObraSolidezVal" style="color:var(--accent);font-weight:600">10%</span></div>
-      <input type="range" class="estado-slider" id="newObraSolidez" min="0" max="100" step="5" value="10"
+      <div class="hecho-field-label legacy-solidez-field" style="margin-top:4px;display:none">Solidez inicial · <span id="newObraSolidezVal" style="color:var(--accent);font-weight:600">1%</span></div>
+      <input type="range" class="estado-slider" id="newObraSolidez" min="1" max="100" step="1" value="1"
         style="color:var(--accent);display:none" oninput="document.getElementById('newObraSolidezVal').textContent=this.value+'%';updateAddObraPrediccion()">
       <div class="add-obra-state-note" id="addObraStateNote">0% = recién empezada · 100% = la tocas en público y sale perfecta.</div>
       <div class="add-obra-prediccion" id="addObraPrediccion" style="display:none"></div>
@@ -2657,6 +2657,7 @@
 <link rel="stylesheet" href="pase-modal.css?v=503">
 <script src="settings.js?v=457"></script>
 <script src="olas.js?v=490"></script>
+<script src="solidity-reset.js?v=582"></script>
 <script src="body-log.js?v=501"></script>
 <script src="caprichos.js?v=552"></script>
 <script src="tasks-today.js?v=518"></script>
