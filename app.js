@@ -1,7 +1,7 @@
 // ─── DATA ───────────────────────────────────────────────────────────────────
 
 const DB_KEY = 'alberto_piano_v2';
-const APP_VERSION = '2026-12-20-ruido-baja-al-escuchar-v581';
+const APP_VERSION = '2026-12-22-obras-nuevas-al-1-v582';
 // Auth & sync globals — declared with var to avoid TDZ errors
 var _authMode = 'login';
 var _sbClient = null;
@@ -3894,7 +3894,7 @@ function loadDraft() {
           const pid = desc.obraId + '__' + desc.movId;
           const syntheticSolHistory = (mov.solHistory && mov.solHistory.length)
             ? mov.solHistory
-            : (mov.sol ? [{ date: new Date().toISOString(), val: mov.sol * 10, context: 'initial' }] : []);
+            : (mov.sol ? [{ date: new Date().toISOString(), val: solStoredPct(mov.sol), inputVal: solStoredPct(mov.sol), context: 'initial' }] : []);
           return {
             ...mov,
             _planId: pid, _obraId: desc.obraId, _movId: desc.movId,
@@ -5176,9 +5176,9 @@ function recordSolHistory(obraId, val, context, dateIso) {
   const today = new Date(stamp).toDateString();
   const last = obra.solHistory[0];
   if (last && new Date(last.date).toDateString() === today && last.context === context) {
-    obra.solHistory[0] = { date: stamp, val: parseInt(val), context };
+    obra.solHistory[0] = { date: stamp, val: parseInt(val), inputVal: parseInt(val), context };
   } else {
-    obra.solHistory.unshift({ date: stamp, val: parseInt(val), context });
+    obra.solHistory.unshift({ date: stamp, val: parseInt(val), inputVal: parseInt(val), context });
     if (obra.solHistory.length > 80) obra.solHistory = obra.solHistory.slice(0, 80);
   }
   obra.sol = parseInt(val);
@@ -5524,9 +5524,13 @@ function paseRatingStage(pct, profile) {
 
 function paseManualHistoryValue(entry) {
   if (!entry) return null;
-  if (entry.inputVal != null && Number.isFinite(Number(entry.inputVal))) return paseClampPct(entry.inputVal);
+  // `inputVal` es lo que marcaste (en datos antiguos `val` podía ir suavizado);
+  // antes de v582, corregir una medida en el historial solo cambiaba `val`.
+  if (entry.inputVal != null && Number.isFinite(Number(entry.inputVal))) {
+    return paseClampPct(entry.correctedAt && entry.val != null ? entry.val : entry.inputVal);
+  }
   const context = String(entry.context || '');
-  if (context.indexOf('pase-') === 0 && entry.val != null) return paseClampPct(normalizeSolVal(entry.val));
+  if (context.indexOf('pase-') === 0 && entry.val != null) return paseClampPct(solEntryPct(entry));
   return null;
 }
 
@@ -5549,13 +5553,13 @@ function paseTargetPreviousPct(obraId, movId) {
     return candidates[0].value;
   }
   // Compatibilidad con datos antiguos, anteriores a inputVal.
-  const legacy = target.solHistory?.[0]?.val;
-  if (legacy != null) return paseClampPct(normalizeSolVal(legacy));
+  const legacy = target.solHistory?.[0];
+  if (legacy?.val != null) return paseClampPct(solEntryPct(legacy));
   return null;
 }
 
 function pasePreviousLabel(previousPct, profile) {
-  if (previousPct == null) return 'Primera valoración · referencia 50%';
+  if (previousPct == null) return 'Primera valoración · empieza en 1%';
   const value = paseClampPct(previousPct);
   return 'Anterior · ' + value + '% · ' + paseRatingStage(value, profile);
 }
@@ -5717,8 +5721,9 @@ function cronoLatestSolidityValue(target) {
     (new Date(b?.date || 0).getTime() || 0) - (new Date(a?.date || 0).getTime() || 0)
   );
   for (const entry of history) {
-    const raw = entry?.inputVal ?? entry?.val;
-    if (raw != null && Number.isFinite(Number(raw))) return paseClampPct(normalizeSolVal(raw));
+    const manual = paseManualHistoryValue(entry);
+    if (manual != null) return manual;
+    if (entry?.val != null && Number.isFinite(Number(entry.val))) return paseClampPct(solEntryPct(entry));
   }
   return hechoCurrentSolidezValue(target.entity, target.movId != null);
 }
@@ -5821,13 +5826,13 @@ function renderCronoTargetSolidity() {
   if (!target) return;
   const latest = cronoLatestSolidityValue(target);
   const pending = _cronoSolidityPending?.key === target.key ? _cronoSolidityPending : null;
-  const value = pending ? pending.value : (latest == null ? 50 : latest);
+  const value = pending ? pending.value : (latest == null ? SOLIDEZ_INICIAL : latest);
   const title = document.getElementById('cronoTargetSolidityTitle');
   const previous = document.getElementById('cronoTargetSolidityPrevious');
   if (title) title.textContent = target.label;
   const scale = document.getElementById('cronoTargetSolidityScale');
   if (scale) scale.textContent = 'Escala · ' + paseProfileDefinition(target.ratingProfile).title;
-  if (previous) previous.textContent = latest == null ? 'Primera valoración · referencia 50%' : 'Último valor · ' + latest + '%';
+  if (previous) previous.textContent = latest == null ? 'Primera valoración · empieza en 1%' : 'Último valor · ' + latest + '%';
   const guide = document.getElementById('cronoTargetSolidityGuide');
   if (guide) guide.innerHTML = paseQuickGuideHtml(target.ratingProfile);
   input.dataset.ratingProfile = target.ratingProfile;
@@ -5883,6 +5888,20 @@ function linkPaseToHistory(obraId, score, tipo, dateIso) {
 // ── DECAY MODEL ───────────────────────────────────────────────────────────────
 //
 // Values in solHistory are 0-100. Legacy values (1-10) are normalized on read.
+// Una medida del historial con `inputVal` ya es un porcentaje real: 10 es 10 %.
+// Solo las anteriores a ese campo pueden venir en la escala antigua 1–10.
+function solEntryPct(entry) {
+  if (!entry || entry.val == null) return 0;
+  if (entry.inputVal != null) return paseClampPct(entry.val);
+  return normalizeSolVal(entry.val);
+}
+
+// `sol: 1` es el punto de partida de toda obra o movimiento nuevo: 1 %, no 10 %.
+const SOLIDEZ_INICIAL = 1;
+function solStoredPct(sol) {
+  return Number(sol) === SOLIDEZ_INICIAL ? SOLIDEZ_INICIAL : normalizeSolVal(sol);
+}
+
 function normalizeSolVal(v) {
   if (v == null) return 0;
   return v > 10 ? v : Math.round(v * 10);
@@ -5914,7 +5933,7 @@ const DECAY_DEFAULT_PER_DAY = 1.7; // ~12%/sem en escala 0-100. Sólo se usa si
 
 // Pura: tasa medida del propio historial, o null si no hay datos suficientes
 function _computeRawDecayFromHistory(obra) {
-  const hist = (obra.solHistory || []).slice().reverse().map(h => ({ ...h, val: normalizeSolVal(h.val) }));
+  const hist = (obra.solHistory || []).slice().reverse().map(h => ({ ...h, val: solEntryPct(h) }));
   if (hist.length < 3) return null;
   const gaps = [];
   for (let i = 1; i < hist.length; i++) {
@@ -5953,9 +5972,9 @@ function _countRecoveryCycles(obra) {
   if (hist.length < 4) return 0;
   let cycles = 0;
   let inDip = false;
-  let peakBeforeDip = normalizeSolVal(hist[0].val);
+  let peakBeforeDip = solEntryPct(hist[0]);
   for (let i = 1; i < hist.length; i++) {
-    const v = normalizeSolVal(hist[i].val);
+    const v = solEntryPct(hist[i]);
     if (!inDip) {
       if (v < peakBeforeDip - 15) {
         inDip = true;
@@ -6022,9 +6041,9 @@ function computeDecayRate(obra) {
 }
 
 function estimateSolActual(obra) {
-  const hist = (obra.solHistory || []).map(h => ({ ...h, val: normalizeSolVal(h.val) }));
+  const hist = (obra.solHistory || []).map(h => ({ ...h, val: solEntryPct(h) }));
   const last = hist[0];
-  if (!last) return { val: normalizeSolVal(obra.sol), diasGap: 0, decaying: false };
+  if (!last) return { val: solStoredPct(obra.sol), diasGap: 0, decaying: false };
   const diasGap = (Date.now() - new Date(last.date)) / 86400000;
   if (diasGap < 2) return { val: last.val, diasGap: 0, decaying: false };
   const { rate } = computeDecayRate(obra);
@@ -6081,7 +6100,7 @@ function _resumenObraFases(obra) {
     const solAsc = obra.solHistory.slice().reverse();
     const tAprendido = new Date(dateAprendido).getTime();
     const puntoSol = solAsc.find(s =>
-      normalizeSolVal(s.val) >= 75 && new Date(s.date).getTime() > tAprendido
+      solEntryPct(s) >= 75 && new Date(s.date).getTime() > tAprendido
     );
     if (puntoSol) {
       // Sumar minutos en sesiones de la obra hasta esa fecha
@@ -6227,7 +6246,7 @@ function computeRecovery(obraId) {
   if (!obra) return null;
   const minTotal = getMinutosObra(obraId);
   const solEst = estimateSolActual(obra);
-  const peakSol = obra.solHistory?.length ? Math.max(...obra.solHistory.map(h => normalizeSolVal(h.val))) : normalizeSolVal(obra.sol);
+  const peakSol = obra.solHistory?.length ? Math.max(...obra.solHistory.map(h => solEntryPct(h))) : solStoredPct(obra.sol);
   if (minTotal < 30 || peakSol < 20) return null;
   const now = Date.now();
   const lastSesion = db.sesiones
@@ -6251,7 +6270,7 @@ function computeRecovery(obraId) {
 function renderSolChart(solHistRaw, escHistRaw, decayRate, solEst, sesiones, obraId, isPasaje) {
   // solHistRaw: [{date, val, context}] desc order
   // Builds a rich SVG showing the sawtooth pattern
-  const hist = (solHistRaw || []).map(h => ({ ...h, val: normalizeSolVal(h.val) })).slice().reverse(); // asc
+  const hist = (solHistRaw || []).map(h => ({ ...h, val: solEntryPct(h) })).slice().reverse(); // asc
   if (hist.length < 1) return '';
 
   const W = 320, H = 140;
@@ -6397,7 +6416,7 @@ function renderPasajeSolChart(pasaje) {
   // From solHistory (standalone measurements)
   (pasaje.solHistory || []).slice().reverse().forEach(h => {
     if (!points.some(p => Math.abs(new Date(p.date) - new Date(h.date)) < 3600000)) {
-      points.push({ date: h.date, val: normalizeSolVal(h.val), type: 'standalone' });
+      points.push({ date: h.date, val: solEntryPct(h), type: 'standalone' });
     }
   });
 
@@ -6486,7 +6505,7 @@ function renderDecayWidget(obraId) {
 
   let kpisHtml = '';
   if (hist.length) {
-    const peakSol = Math.max(...hist.map(h => normalizeSolVal(h.val)));
+    const peakSol = Math.max(...hist.map(h => solEntryPct(h)));
     const lastEsc = escHist[0]?.val != null ? normalizeSolVal(escHist[0].val) : null;
     kpisHtml += '<div class="decay-kpi"><div class="decay-kpi-val" style="color:' + solPctColor(solEst.val) + '">' + fmtSol(solEst.val) + '</div><div class="decay-kpi-label">sol ' + (solEst.decaying ? 'estimada' : 'actual') + '</div></div>';
     kpisHtml += '<div class="decay-kpi"><div class="decay-kpi-val" style="color:var(--accent2)">' + peakSol + '%</div><div class="decay-kpi-label">sol max</div></div>';
@@ -6839,7 +6858,7 @@ function renderEficienciaSection() {
 // -- SOLIDEZ DASHBOARD ------------------------------------------------------
 
 function _solidezCurrentValue(hist, fallback) {
-  if (hist && hist[0] && hist[0].val != null) return normalizeSolVal(hist[0].val);
+  if (hist && hist[0] && hist[0].val != null) return solEntryPct(hist[0]);
   if (fallback != null && fallback > 1) return normalizeSolVal(fallback);
   return null;
 }
@@ -6869,7 +6888,7 @@ function _solidezState(value) {
 function _solidezMakeItem(data) {
   const hist = data.hist || [];
   const value = _solidezCurrentValue(hist, data.fallback);
-  const prev = hist[1] && hist[1].val != null ? normalizeSolVal(hist[1].val) : null;
+  const prev = hist[1] && hist[1].val != null ? solEntryPct(hist[1]) : null;
   const days = _solidezDaysSince(hist[0]?.date);
   const delta = value != null && prev != null ? value - prev : null;
   return {
@@ -7060,7 +7079,7 @@ function _mantenimientoItems() {
     const hist = o.solHistory || [];
     if (!hist.length) return;
     const est = estimateSolActual(o);
-    const lastKnown = (est.lastKnown != null) ? est.lastKnown : normalizeSolVal(hist[0].val);
+    const lastKnown = (est.lastKnown != null) ? est.lastKnown : solEntryPct(hist[0]);
     if (lastKnown < MAINT_LEARNED) return; // aún en construcción, no es mantenimiento
     const rate = (est.rate != null) ? est.rate : computeDecayRate(o).rate;
     const sf = 0.5 + (lastKnown / 100) * 0.5;
@@ -7669,8 +7688,8 @@ function hechoJs(s) {
 
 function hechoCurrentSolidezValue(entity, isMovement) {
   if (!entity) return null;
-  const historyValue = entity.solHistory?.[0]?.val;
-  if (historyValue != null) return normalizeSolVal(historyValue);
+  const latest = entity.solHistory?.[0];
+  if (latest?.val != null) return solEntryPct(latest);
   if (entity.sol == null) return null;
   const raw = Number(entity.sol);
   // sol: 1 es el valor de partida de toda obra o movimiento nuevo (catálogo,
@@ -7727,7 +7746,7 @@ function hechoSetPassOccurred(value) {
   if (host && !host.firstChild) {
     if (_hechoPassPct == null) {
       const previous = paseTargetPreviousPct(_hechoObraId, _hechoMovId || null);
-      _hechoPassPct = paseClampPct(_hechoQuickSolidezVal != null ? _hechoQuickSolidezVal : (previous == null ? 50 : previous));
+      _hechoPassPct = paseClampPct(_hechoQuickSolidezVal != null ? _hechoQuickSolidezVal : (previous == null ? SOLIDEZ_INICIAL : previous));
     }
     host.innerHTML = paseLiquidMeterHtml({
       id: 'hechoPassMeter', inputId: 'hechoPassPercent', value: _hechoPassPct,
@@ -7837,8 +7856,8 @@ function aprendizajeStageFromEntity(entity) {
   if (!entity) return 'pendiente';
   const pct = compasPercent(entity);
   const solPct = entity.solHistory && entity.solHistory[0]
-    ? normalizeSolVal(entity.solHistory[0].val)
-    : normalizeSolVal(entity.sol || 0);
+    ? solEntryPct(entity.solHistory[0])
+    : solStoredPct(entity.sol || 0);
   if (pct != null) {
     if (pct <= 0) return 'lectura';
     if (pct < 50) return 'digitando';
@@ -8381,7 +8400,7 @@ function openHechoDatos(planId, minPlan, opts) {
   if (previousEl) previousEl.textContent = previous == null ? 'Primera valoración' : ('Anterior: ' + previous + '% · ' + paseRatingStage(previous, ratingProfile));
   const solidezSlider = document.getElementById('hechoSolidezSlider');
   const solidezMeter = document.getElementById('hechoSolidezMeter');
-  const startingSolidez = previous == null ? 50 : previous;
+  const startingSolidez = previous == null ? SOLIDEZ_INICIAL : previous;
   _hechoStartingSolidez = startingSolidez;
   if (solidezMeter) paseEnsureMeterChrome(solidezMeter, previous, ratingProfile);
   if (solidezSlider) paseSetMeterSemanticValue(solidezSlider, startingSolidez);
@@ -8439,7 +8458,7 @@ function openHechoDatos(planId, minPlan, opts) {
       if (c) c.style.display = 'none';
       if (t) t.textContent = '+ añadir';
     });
-    const lastSol = obra?.solHistory?.[0]?.val != null ? normalizeSolVal(obra.solHistory[0].val) : 50;
+    const lastSol = obra?.solHistory?.[0]?.val != null ? solEntryPct(obra.solHistory[0]) : 50;
     const slA = document.getElementById('paseAntesSlider');
     const slD = document.getElementById('paseDespuesSlider');
     const vA  = document.getElementById('paseAntesVal');
@@ -8495,7 +8514,7 @@ function openHechoDatos(planId, minPlan, opts) {
     prevWorked.forEach(p => { prevMap[p.id] = p; });
 
     pasajesList.innerHTML = pasajosActivos.map(p => {
-      const lastSolP = p.solHistory?.[0]?.val != null ? normalizeSolVal(p.solHistory[0].val) : 50;
+      const lastSolP = p.solHistory?.[0]?.val != null ? solEntryPct(p.solHistory[0]) : 50;
       const solD = Math.min(100, lastSolP + 10);
       const prevList = (sessionAggregate[planId]?.subsessions || [])
         .filter(s => (s.pasajes || []).some(pp => pp.id === p.id));
@@ -8714,7 +8733,7 @@ function closeHechoDatos(save) {
   if (_hechoPassOccurred && obra && obra.tipo !== 'actividad' && !_hechoEditMode) {
     const passPct = _hechoPassPct != null
       ? _hechoPassPct
-      : paseClampPct(document.getElementById('hechoPassPercent')?.dataset?.paseValue ?? _hechoQuickSolidezVal ?? 50);
+      : paseClampPct(document.getElementById('hechoPassPercent')?.dataset?.paseValue ?? _hechoQuickSolidezVal ?? SOLIDEZ_INICIAL);
     hechoPassEntry = hechoSavePassEntry(obraId, movId || null, {
       pct: passPct,
       tipo: _hechoPassTipo,
@@ -9495,7 +9514,7 @@ function buildPlanEntities(obras) {
         // synthetic solHistory from mov.sol so scoring can use it uniformly.
         const syntheticSolHistory = (mov.solHistory && mov.solHistory.length)
           ? mov.solHistory
-          : (mov.sol ? [{ date: new Date().toISOString(), val: mov.sol * 10, context: 'initial' }] : []);
+          : (mov.sol ? [{ date: new Date().toISOString(), val: solStoredPct(mov.sol), inputVal: solStoredPct(mov.sol), context: 'initial' }] : []);
         entities.push({
           _planId: planId,
           _obraId: obra.id,
@@ -9564,9 +9583,9 @@ function recordMovSolHistory(obraId, movId, val, context, dateIso) {
   const today = new Date(stamp).toDateString();
   const last = mov.solHistory[0];
   if (last && new Date(last.date).toDateString() === today && last.context === context) {
-    mov.solHistory[0] = { date: stamp, val: parseInt(val), context };
+    mov.solHistory[0] = { date: stamp, val: parseInt(val), inputVal: parseInt(val), context };
   } else {
-    mov.solHistory.unshift({ date: stamp, val: parseInt(val), context });
+    mov.solHistory.unshift({ date: stamp, val: parseInt(val), inputVal: parseInt(val), context });
     if (mov.solHistory.length > 80) mov.solHistory = mov.solHistory.slice(0, 80);
   }
   // Also keep the 1-10 .sol field in sync
@@ -9785,10 +9804,10 @@ function generateSession() {
     // Solidez — baja solidez = más urgente. Bloque acotado a solidezCap.
     if (o.solHistory && o.solHistory.length) {
       let solScore = 0;
-      const solActual = normalizeSolVal(o.solHistory[0].val);
+      const solActual = solEntryPct(o.solHistory[0]);
       solScore += Math.round((100 - solActual) / 100 * SCORE_W.solidezMax);
       if (o.solHistory.length >= 2) {
-        const solPrev = normalizeSolVal(o.solHistory[1].val);
+        const solPrev = solEntryPct(o.solHistory[1]);
         const caida = solPrev - solActual;
         if (caida >= 20) solScore += SCORE_W.solCaida.c20;
         else if (caida >= 10) solScore += SCORE_W.solCaida.c10;
@@ -10482,7 +10501,7 @@ function obraMapLatestZone(entity) {
 
 function obraMapSolPercent(entity) {
   if (!entity) return null;
-  if (entity.solHistory && entity.solHistory[0]) return normalizeSolVal(entity.solHistory[0].val);
+  if (entity.solHistory && entity.solHistory[0]) return solEntryPct(entity.solHistory[0]);
   const raw = entity.sol;
   if (raw == null || raw <= 1) return null;
   return normalizeSolVal(raw);
@@ -11633,7 +11652,7 @@ function addMovimiento(obraId) {
   obra.movimientos.push({
     id, name: defaultMovimientoName(num),
     duracion: null, dificultad: obra.dificultad || 3,
-    apr: 10, sol: obra.sol || 1, esc: obra.esc || 1,
+    apr: 10, sol: SOLIDEZ_INICIAL, esc: obra.esc || 1,
     lastPase: null, paseHistory: []
   });
   saveData();
@@ -11717,14 +11736,14 @@ function openAddObra() {
   if (window.AddObraDifficulty) window.AddObraDifficulty.reset();
   const solInput = document.getElementById('newObraSolidez');
   if (solInput) {
-    solInput.value = 10;
+    solInput.value = SOLIDEZ_INICIAL;
     solInput.type = 'hidden';
     solInput.style.display = 'none';
     const solLabel = solInput.previousElementSibling;
     if (solLabel) solLabel.style.display = 'none';
   }
   const solVal = document.getElementById('newObraSolidezVal');
-  if (solVal) solVal.textContent = '10%';
+  if (solVal) solVal.textContent = SOLIDEZ_INICIAL + '%';
   const stateNote = document.getElementById('addObraStateNote');
   if (stateNote) stateNote.textContent = 'La solidez real se registra con el primer pase.';
   const tipoBtn = document.querySelector('#modalTipoSelector .origen-btn[data-tipo="obra"]');
@@ -11762,8 +11781,9 @@ function selectModalTipo(btn, tipo) {
     if (actExtra) actExtra.style.display = 'none';
     if (composer) composer.style.display = '';
     if (nameInput) nameInput.placeholder = 'título';
-    // "Ya la tocaba" arranca con una solidez de partida más alta.
-    const def = tipo === 'recuperacion' ? 55 : 10;
+    // Solo para la previsión de horas: volver a montar una obra conocida cuesta
+    // menos. La obra se guarda siempre en 1 % (addObra).
+    const def = tipo === 'recuperacion' ? 55 : SOLIDEZ_INICIAL;
     if (solSlider) solSlider.value = def;
     if (solVal) solVal.textContent = def + '%';
   }
@@ -11781,8 +11801,6 @@ function addObra() {
   const duracionVal = parseInt(document.getElementById('newObraDuracion')?.value || '', 10);
   // Dificultad: la estimación del modelo o tu valoración (AddObraDifficulty); null si no hay ninguna.
   const dif = !isActividad && window.AddObraDifficulty ? window.AddObraDifficulty.value() : null;
-  const solidezRaw = parseInt(document.getElementById('newObraSolidez')?.value || '10', 10);
-  const solidezPct = Math.max(0, Math.min(100, Number.isFinite(solidezRaw) ? solidezRaw : 10));
   const entry = {
     id: newId,
     name,
@@ -11796,8 +11814,9 @@ function addObra() {
       dificultadModelo: (window.WorkDifficultyModel && window.WorkDifficultyModel.MODEL_VERSION) || null,
     } : {}),
     duracion: !isActividad && duracionVal > 0 ? duracionVal : null,
-    // Prior interno para lectores antiguos: el historial real nace con pases.
-    sol: isActividad ? null : Math.max(1, Math.round(solidezPct / 10)),
+    // Toda obra nueva empieza en 1 %, también «Ya la tocaba»: la solidez real
+    // nace con la primera medida.
+    sol: isActividad ? null : SOLIDEZ_INICIAL,
     solHistory: [],
     notes: '',
   };
@@ -11825,9 +11844,9 @@ function addObra() {
   if (durEl) durEl.value = '';
   if (window.AddObraDifficulty) window.AddObraDifficulty.reset();
   const solInput = document.getElementById('newObraSolidez');
-  if (solInput) solInput.value = 10;
+  if (solInput) solInput.value = SOLIDEZ_INICIAL;
   const solValEl = document.getElementById('newObraSolidezVal');
-  if (solValEl) solValEl.textContent = '10%';
+  if (solValEl) solValEl.textContent = SOLIDEZ_INICIAL + '%';
 }
 
 
@@ -14573,7 +14592,7 @@ function _solidezModelFit() {
   const samples = [];
   (db.obras || []).forEach(o => {
     const hist = (o.solHistory || [])
-      .map(h => ({ d: new Date(h.date).getTime(), v: normalizeSolVal(h.val) }))
+      .map(h => ({ d: new Date(h.date).getTime(), v: solEntryPct(h) }))
       .filter(h => !isNaN(h.d))
       .sort((a, b) => a.d - b.d);
     if (hist.length < 2) return;
@@ -14729,7 +14748,7 @@ function updateAddObraPrediccion() {
     : parseFloat((document.getElementById('newObraDificultad') || {}).value || '3');
   const durRaw = (document.getElementById('newObraDuracion') || {}).value;
   const dur = durRaw ? parseInt(durRaw, 10) : 0;
-  const sol = parseInt((document.getElementById('newObraSolidez') || {}).value || '10', 10);
+  const sol = parseInt((document.getElementById('newObraSolidez') || {}).value || '1', 10);
   const p = predictSolidez(dif, dur, sol, 80);
   box.style.display = '';
   if (p.yaListo) {
@@ -16629,7 +16648,7 @@ function registerPase(obraId, movId) {
   paseQualityObraId = obraId;
   paseQualityMovId = movId || null;
   paseQualityPreviousPct = paseTargetPreviousPct(obraId, movId || null);
-  paseQualitySelectedPct = paseQualityPreviousPct == null ? 50 : paseQualityPreviousPct;
+  paseQualitySelectedPct = paseQualityPreviousPct == null ? SOLIDEZ_INICIAL : paseQualityPreviousPct;
   paseTipoSelected = 'solo';
   const obra = findObra(obraId);
   const mov = movId ? findMovimiento(obraId, movId) : null;
@@ -16866,7 +16885,7 @@ function cronoPaseDraftItem(resolved) {
   return {
     key: targetKey, targetKey, obraId: resolved.obraId, movId: resolved.movId || null,
     name: resolved.name, minutes: cronoPaseDefaultMinutes(resolved),
-    solidezPct: previousPct == null ? 50 : previousPct, previousPct,
+    solidezPct: previousPct == null ? SOLIDEZ_INICIAL : previousPct, previousPct,
     takes: null, faults: [], passNumber: 1, passCount: 1,
   };
 }
@@ -17052,7 +17071,7 @@ function cronoPaseSetCount(targetKey, value) {
       targetKey,
       passNumber: index + 1,
       passCount: desired,
-      solidezPct: previous?.solidezPct ?? base.previousPct ?? 50,
+      solidezPct: previous?.solidezPct ?? base.previousPct ?? SOLIDEZ_INICIAL,
       previousPct: base.previousPct ?? previous?.previousPct ?? null,
       takes: previous?.takes ?? null,
       faults: paseFaultClone(previous?.faults || []),
@@ -18658,7 +18677,7 @@ function editObraAddMovimiento() {
     duracion: null,
     dificultad: obra?.dificultad || 3,
     apr: 10,
-    sol: obra?.sol || 1,
+    sol: SOLIDEZ_INICIAL,
     esc: obra?.esc || 1,
     lastPase: null,
     paseHistory: [],
@@ -27399,20 +27418,20 @@ function _quickSolTargetValue(target) {
     const obra = findObra(target.obraId);
     const p = obra && (obra.pasajes || []).find(x => x.id === target.pasajeId);
     if (!p) return 70;
-    if (p.solHistory && p.solHistory[0]) return normalizeSolVal(p.solHistory[0].val);
+    if (p.solHistory && p.solHistory[0]) return solEntryPct(p.solHistory[0]);
     if (p.workHistory && p.workHistory[0] && p.workHistory[0].solDespues != null) return normalizeSolVal(p.workHistory[0].solDespues);
     return 50;
   }
   if (target.type === 'mov') {
     const mov = findMovimiento(target.obraId, target.movId);
     if (!mov) return 70;
-    if (mov.solHistory && mov.solHistory[0]) return normalizeSolVal(mov.solHistory[0].val);
-    return mov.sol != null && mov.sol > 1 ? normalizeSolVal(mov.sol) : 50;
+    if (mov.solHistory && mov.solHistory[0]) return solEntryPct(mov.solHistory[0]);
+    return mov.sol != null && mov.sol > 1 ? normalizeSolVal(mov.sol) : SOLIDEZ_INICIAL;
   }
   const obra = findObra(target.obraId);
   if (!obra) return 70;
-  if (obra.solHistory && obra.solHistory[0]) return normalizeSolVal(obra.solHistory[0].val);
-  return obra.sol != null && obra.sol > 1 ? normalizeSolVal(obra.sol) : 50;
+  if (obra.solHistory && obra.solHistory[0]) return solEntryPct(obra.solHistory[0]);
+  return obra.sol != null && obra.sol > 1 ? normalizeSolVal(obra.sol) : SOLIDEZ_INICIAL;
 }
 
 function _quickSolBuildTargets(base) {
@@ -27467,8 +27486,8 @@ function _quickSolContextText(target) {
   const last = hist[0];
   const dias = Math.floor((Date.now() - new Date(last.date).getTime()) / 86400000);
   const when = dias <= 0 ? 'hoy' : dias === 1 ? 'ayer' : 'hace ' + dias + ' días';
-  const prev = hist[1] ? normalizeSolVal(hist[1].val) : null;
-  const val = normalizeSolVal(last.val);
+  const prev = hist[1] ? solEntryPct(hist[1]) : null;
+  const val = solEntryPct(last);
   const trend = prev == null ? '' : (val > prev ? ' · subió ' + (val - prev) : val < prev ? ' · bajó ' + (prev - val) : ' · estable');
   return 'Último: ' + val + '% · ' + when + trend;
 }

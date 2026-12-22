@@ -416,6 +416,7 @@
     if (row.source === 'solidity') {
       // solHistory uses `val` in the current app. Keep the original date/context intact.
       raw.val = to;
+      if (raw.inputVal != null) raw.inputVal = to;
       syncMatchingPass(row.entity, row, to, at);
     } else {
       // Legacy paseHistory could use score 1..10. An exact percent override is lossless
