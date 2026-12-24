@@ -542,7 +542,8 @@
     return '<section class="dk-verify is-' + res.level + '" aria-live="polite"><b class="dk-verify-verdict">' + CHECK_LABEL[res.level] + '</b>' +
       '<p class="dk-verify-words" lang="de">' + words + '</p>' +
       (res.notes.length ? '<ul class="dk-verify-notes">' + res.notes.map(n => '<li>' + esc(n) + '</li>').join('') + '</ul>' : '') +
-      (res.alt ? '<p class="dk-muted dk-small">Coincide con una respuesta que diste por buena.</p>' : '') + valid + '</section>';
+      (res.alt ? '<p class="dk-muted dk-small">Coincide con una respuesta que diste por buena.</p>' : '') +
+      (res.v2 && !res.alt ? '<p class="dk-muted dk-small dk-v2">Otro orden también correcto: lo de delante puede cambiar mientras el verbo siga en segundo lugar.</p>' : '') + valid + '</section>';
   }
   function focusTypeBox() {
     const box = $('dkType');
@@ -1037,7 +1038,7 @@
       if (want && (padRecently() || !matchMedia('(pointer: coarse)').matches)) want.focus();
       return;
     }
-    const v = { ok: ['is-ok', 'Bien', r.alt ? 'Es el orden que guardaste como válido.' : 'Así es.'],
+    const v = { ok: ['is-ok', 'Bien', r.alt ? 'Es el orden que guardaste como válido.' : r.v2 ? 'Otro orden también correcto: el verbo sigue en segundo lugar.' : 'Así es.'],
       close: ['is-close', 'Casi', 'Una palabra en otro sitio: mira la marcada.'],
       off: ['is-off', 'Compara', 'Mira dónde va cada palabra en la frase de abajo.'] }[r.level];
     body.innerHTML = prompt +
