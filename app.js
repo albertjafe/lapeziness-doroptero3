@@ -1,7 +1,7 @@
 // ─── DATA ───────────────────────────────────────────────────────────────────
 
 const DB_KEY = 'alberto_piano_v2';
-const APP_VERSION = '2026-12-22-orden-v2-v583';
+const APP_VERSION = '2026-12-25-sesion-sin-espacio-v584';
 // Auth & sync globals — declared with var to avoid TDZ errors
 var _authMode = 'login';
 var _sbClient = null;
@@ -33,6 +33,69 @@ async function cloudFetch(input, options = {}) {
   }
 }
 
+// ── Sesión con el almacenamiento lleno (25-12-2026) ──
+// El documento ya no cabe en localStorage (~5 M caracteres por sitio) y lo que
+// hay lo llena hasta el borde: guardar la sesión fallaba con «exceeded the
+// quota» y no se podía entrar ni renovarla. Si no cabe, va a IndexedDB. No se
+// borra ningún dato de estudio para hacerle sitio.
+const _authStorage = (() => {
+  const memory = new Map(); // último recurso: dura hasta cerrar la app
+  // Sin sesión, al abrir se pregunta muchas veces seguidas: basta una lectura.
+  let read = null; // { key, at, promise }
+  function store(mode, action) {
+    if (typeof indexedDB === 'undefined' || !indexedDB) return Promise.reject(new Error('IndexedDB unavailable'));
+    let timer;
+    const work = new Promise((resolve, reject) => {
+      const open = indexedDB.open('piano_auth_rescue_v1', 1);
+      open.onupgradeneeded = () => open.result.createObjectStore('session');
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const base = open.result;
+        try {
+          const tx = base.transaction('session', mode), request = action(tx.objectStore('session'));
+          tx.oncomplete = () => { base.close(); resolve(request.result); };
+          tx.onerror = tx.onabort = () => { base.close(); reject(tx.error); };
+        } catch (error) { base.close(); reject(error); }
+      };
+    });
+    // En iPad IndexedDB puede no responder nunca: jamás esperar sin límite.
+    return Promise.race([work, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('IndexedDB did not respond')), 4000);
+    })]).finally(() => clearTimeout(timer));
+  }
+  return {
+    async getItem(key) {
+      const local = window.localStorage.getItem(key);
+      if (local !== null) return local;
+      // Se vuelve a leer cada segundo: otra pestaña puede haber renovado la sesión.
+      if (!read || read.key !== key || Date.now() - read.at > 1000)
+        read = { key, at:Date.now(), promise:store('readonly', s => s.get(key)).catch(() => null) };
+      const saved = await read.promise;
+      if (typeof saved === 'string' && !memory.has(key)) return saved;
+      return memory.has(key) ? memory.get(key) : null;
+    },
+    async setItem(key, value) {
+      read = null;
+      let stored = false;
+      try { window.localStorage.setItem(key, value); stored = true; } catch (_) {
+        // La sesión anterior ya no vale y tendría preferencia al leer.
+        window.localStorage.removeItem(key);
+        try { window.localStorage.setItem(key, value); stored = true; } catch (_) {}
+      }
+      if (stored) { memory.delete(key); return; } // lo que quede en IndexedDB no manda
+      memory.set(key, value);
+      try { await store('readwrite', s => s.put(value, key)); read = null; memory.delete(key); }
+      catch (error) { console.warn('[auth] sesión solo en memoria', error); }
+    },
+    async removeItem(key) {
+      window.localStorage.removeItem(key);
+      memory.delete(key);
+      read = { key, at:Date.now(), promise:Promise.resolve(null) };
+      try { await store('readwrite', s => s.delete(key)); } catch (_) {}
+    }
+  };
+})();
+
 function getSB() {
   if (_sbClient) return _sbClient;
   // Check supabase global is available
@@ -46,7 +109,7 @@ function getSB() {
       storageKey: 'piano_auth_v1',
       autoRefreshToken: true,
       detectSessionInUrl: false,
-      storage: window.localStorage
+      storage: _authStorage
     }
   });
   return _sbClient;
@@ -71,19 +134,25 @@ function loadData() {
 }
 
 function _readSyncMeta() {
+  let meta = { localRevision: 0, dirtyRevision: 0, lastSyncedRevision: 0 };
   try {
     const raw = localStorage.getItem(SYNC_META_KEY);
-    return typeof SyncCore !== 'undefined' ? SyncCore.normalizeMeta(raw ? JSON.parse(raw) : null) : {
-      localRevision: 0, dirtyRevision: 0, lastSyncedRevision: 0
-    };
-  } catch(e) {
-    return { localRevision: 0, dirtyRevision: 0, lastSyncedRevision: 0 };
-  }
+    if (typeof SyncCore !== 'undefined') meta = SyncCore.normalizeMeta(raw ? JSON.parse(raw) : null);
+  } catch(e) {}
+  return _syncMetaMemory && _syncMetaMemory.localRevision >= meta.localRevision ? { ..._syncMetaMemory } : meta;
 }
 
+// Con el almacenamiento lleno tampoco cabe este dato pequeño: vive en memoria y,
+// al reabrir, la primera descarga vuelve a comparar y sube lo que falte.
+var _syncMetaMemory = null;
 function _writeSyncMeta(meta) {
   const normalized = typeof SyncCore !== 'undefined' ? SyncCore.normalizeMeta(meta) : meta;
-  localStorage.setItem(SYNC_META_KEY, JSON.stringify(normalized));
+  const json = JSON.stringify(normalized);
+  try { localStorage.setItem(SYNC_META_KEY, json); _syncMetaMemory = null; }
+  catch (_) {
+    try { localStorage.removeItem(SYNC_META_KEY); localStorage.setItem(SYNC_META_KEY, json); _syncMetaMemory = null; }
+    catch (_) { _syncMetaMemory = { ...normalized }; }
+  }
   return normalized;
 }
 
@@ -20790,6 +20859,7 @@ function _clearLocalAccountData() {
     if (raw) localStorage.setItem('alberto_local_backup_v1', raw);
     localStorage.removeItem(DB_KEY);
     localStorage.removeItem(SYNC_META_KEY);
+    _syncMetaMemory = null;
     localStorage.removeItem('pianoCrono_v2');
     localStorage.removeItem('alberto_forest_draft');
   } catch(e) {}
