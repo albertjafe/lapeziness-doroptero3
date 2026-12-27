@@ -76,7 +76,11 @@
     const next = clone(current);
     const clocks = { ...before._fieldClock, ...current._fieldClock };
     const deleted = merge(before._deletedChildren || {}, current._deletedChildren || {});
-    let changed = false;
+    let changed = false, stamped = false;
+    // A record missing from this device's baseline that already carries clocks
+    // was edited elsewhere (rescue, cloud) or ships with the app: finding it is
+    // not an edit. Restamping it would make old values beat newer cloud ones.
+    const known = previous === undefined && object(current._fieldClock) ? current._fieldClock : {};
     for (const k of Object.keys(current)) {
       if (internal.has(k)) continue;
       const a = before[k], b = current[k];
@@ -91,11 +95,13 @@
       } else if (Array.isArray(b) && additive.has(k)) {
         const prior = new Map((Array.isArray(a) ? a : []).map(x => [identity(x),x]));
         next[k] = b.map(x => object(x) ? track(x,prior.get(identity(x)),stamp) : x);
-      } else clocks[k] = stamp;
+      } else if (known[k]) continue;
+      else clocks[k] = stamp;
+      stamped = true;
     }
     // Do not erase fields unknown to a normalizer. Explicit clear uses null or [].
     for (const k of Object.keys(before)) if (!Object.hasOwn(next,k) && !internal.has(k)) next[k] = clone(before[k]);
-    if (changed && current.id != null) next.updatedAt = stamp;
+    if (changed && (stamped || !Object.keys(known).length) && current.id != null) next.updatedAt = stamp;
     if (Object.keys(clocks).length) next._fieldClock = clocks;
     if (Object.keys(deleted).length) next._deletedChildren = deleted;
     return next;

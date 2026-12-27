@@ -1,4 +1,4 @@
-const CACHE = 'estudio-v584';
+const CACHE = 'estudio-v585';
 const SAFE_PROMOTION_MARKER = './__safe-promotion-v1';
 const ASSETS = [
   "./supabase-sdk-v2-116-0.js",
@@ -9,7 +9,7 @@ const ASSETS = [
   "./study-edit.js?v=505",
   "./add-obra-difficulty.js?v=575",
   "./add-obra-difficulty.css?v=575",
-  "./app.js?v=584",
+  "./app.js?v=585",
   "./german-rewards.js?v=426",
   "./achievement-rewards.js?v=507",
   "./piano-rewards.js?v=511",
@@ -24,9 +24,9 @@ const ASSETS = [
   "./deutsch.css?v=554",
   "./brown-noise.css?v=573",
   "./german-study.css?v=545",
-  "./concursos-dossier.js?v=483",
+  "./concursos-dossier.js?v=585",
   "./concursos-dossier.css?v=481",
-  "./oportunidades.js?v=483",
+  "./oportunidades.js?v=585",
   "./oportunidades.css?v=483",
   "./habit-trophies.js?v=511",
   "./study-ledger-sync.js?v=434",
@@ -58,7 +58,7 @@ const ASSETS = [
   "./crono-idle-hierarchy.css?v=342",
   "./crono-readiness-layout.css?v=342",
   "./crono-resume-layout.css?v=342",
-  "./crono-resume-layout.js?v=513",
+  "./crono-resume-layout.js?v=585",
   "./crono-running-premium.css?v=384",
   "./crono-running-premium.js?v=506",
   "./crono-save-resilience.js?v=505",
@@ -69,7 +69,7 @@ const ASSETS = [
   "./obra-grouping-migration.js?v=515",
   "./study-time-breakdown.js?v=424",
   "./data-core.js?v=466",
-  "./document-sync-core.js?v=498",
+  "./document-sync-core.js?v=585",
   "./ensemble-repertoire-catalog.js?v=381",
   "./event-data-protection.js?v=342",
   "./event-movement-selector.js?v=377",
@@ -89,7 +89,7 @@ const ASSETS = [
   "./icon.svg",
   "./index.html",
   "./instant-sync-resilience.js?v=510",
-  "./local-save-resilience.js?v=513",
+  "./local-save-resilience.js?v=585",
   "./manifest.json",
   "./metronome.js?v=368",
   "./pase-liquid-direct-touch.js?v=342",

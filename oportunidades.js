@@ -329,6 +329,22 @@
   let editing = null;
   let message = '';
   let seeding = null;
+  let seedTimer = null;
+  let seedTries = 0;
+  // Las fichas del dosier llevan la fecha del dosier, no la de hoy: así una
+  // copia de fábrica nunca gana a lo que ya se editó en la nube.
+  const SEED_CLOCK = SEED_VERSION + 'T00:00:00.000Z';
+  const seedClocks = record => Object.fromEntries(Object.keys(record).filter(k => k !== '_fieldClock').map(k => [k, SEED_CLOCK]));
+  function documentSettled() {
+    try { return typeof studyDocumentSettled !== 'function' || studyDocumentSettled(); }
+    catch (error) { return false; }
+  }
+  // Sin el documento completo parecería que faltan fichas que sí están.
+  function seedLater() {
+    if (seedTimer || seedTries >= 120) return;
+    seedTries += 1;
+    seedTimer = setTimeout(() => { seedTimer = null; ensureSeed(); }, 1000);
+  }
 
   const esc = value => String(value == null ? '' : value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const ready = () => { try { return typeof db !== 'undefined' && db && typeof db === 'object'; } catch (error) { return false; } };
@@ -372,6 +388,7 @@
 
   async function ensureSeed() {
     if (!ready()) return;
+    if (!documentSettled()) { seedLater(); return; }
     const s = state();
     if (String(s.seedVersion || '') >= SEED_VERSION || seeding) return seeding;
     seeding = (async () => {
@@ -379,7 +396,9 @@
         const response = await fetch(SEED_URL, { cache: 'no-cache' });
         if (!response.ok) throw new Error('HTTP ' + response.status);
         const parsed = O.parse(await response.text());
+        const had = new Set(state().fichas.map(record => record.id));
         const result = O.merge(state(), parsed.items, { origen: 'dosier 2026-10-03', onlyNewer: true });
+        state().fichas.forEach(record => { if (!had.has(record.id)) record._fieldClock = seedClocks(record); });
         state().seedVersion = SEED_VERSION;
         persist();
         if (result.added || result.updated) render();
@@ -794,6 +813,7 @@
     window.addEventListener('storage', event => {
       if (event.key === 'alberto_piano_v2' && document.body.getAttribute('data-view') === 'concursos' && !editing) render();
     });
+    window.addEventListener('study-cloud-hydrated', () => { ensureSeed(); });
     const boot = attempt => {
       if (ready()) { ensureSeed(); render(); return; }
       if (attempt < 100) setTimeout(() => boot(attempt + 1), 100);

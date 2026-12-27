@@ -1,7 +1,7 @@
 // ─── DATA ───────────────────────────────────────────────────────────────────
 
 const DB_KEY = 'alberto_piano_v2';
-const APP_VERSION = '2026-12-25-sesion-sin-espacio-v584';
+const APP_VERSION = '2026-12-27-fichas-al-dia-v585';
 // Auth & sync globals — declared with var to avoid TDZ errors
 var _authMode = 'login';
 var _sbClient = null;
@@ -984,6 +984,14 @@ async function syncPendingCloudChanges() {
     }
   })();
   return _syncPromise;
+}
+
+// ¿Se puede decidir ya qué falta en el documento? localStorage puede tener una
+// copia vieja o ninguna; lo bueno llega de IndexedDB y de la nube. Con cuenta
+// hay que esperar a la nube; sin cuenta, solo a la copia de este aparato.
+function studyDocumentSettled() {
+  if (typeof LocalSaveResilience !== 'undefined' && LocalSaveResilience.startupSettled && !LocalSaveResilience.startupSettled()) return false;
+  return !!_lastCloudSnapshot || _cloudSyncConnected === false;
 }
 
 async function loadFromCloud(options = {}) {

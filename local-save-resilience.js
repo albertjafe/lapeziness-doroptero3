@@ -9,6 +9,8 @@
   let pendingMeta=null;
   let rescuePromise=null;
   let rescueRecovered=false;
+  // Se cumple cuando ya se ha intentado leer la copia de IndexedDB al abrir.
+  let startupSettled=false;
   let lastPersistFailure=null;
   const IDB_DEADLINE=10000;
   function storageError(code,message){ return Object.assign(new Error(message),{code}); }
@@ -274,7 +276,7 @@
 
   function boot(attempt){
     if(install()){
-      setTimeout(recoverSnapshot,50);
+      setTimeout(()=>recoverSnapshot().finally(()=>{startupSettled=true;}),50);
       return;
     }
     if(attempt<80) setTimeout(()=>boot(attempt+1),100);
@@ -287,6 +289,7 @@
     flush:()=>rescuePromise || Promise.resolve(true),
     recoverSnapshot,
     getRescueSnapshot,
+    startupSettled:()=>startupSettled,
     hasPendingMeta:()=>!!pendingMeta,
     hasPendingRescue:()=>!!rescuePromise
   };
