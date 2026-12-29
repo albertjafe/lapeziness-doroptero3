@@ -9,6 +9,19 @@
 .sp-chips.fade-end { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); }
 .sp-chips.fade-start { -webkit-mask-image: linear-gradient(to right, transparent, #000 36px); mask-image: linear-gradient(to right, transparent, #000 36px); }
 .sp-chips.fade-start.fade-end { -webkit-mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent); }
+.sp-line { display: flex; align-items: center; gap: 8px; max-width: 100%; min-width: 0; }
+.sp-line > .sp-chips { flex: 0 1 auto; min-width: 0; }
+/* «＋ Nuevo» no se desliza con los pasajes: siempre a la vista. */
+.sp-tail { flex: none; display: flex; }
+.sp-tail:empty, .sp-below:empty { display: none; }
+.sp-below { width: 100%; display: grid; justify-items: center; }
+/* Añadiendo: los pasajes arriba y el campo debajo, a lo ancho. */
+.sp-line.is-adding { flex-direction: column; width: 100%; }
+.sp-line.is-adding > .sp-chips { flex: none; }
+.sp-line.is-adding > .sp-tail { width: 100%; max-width: 560px; }
+.sp-line.is-adding .sp-new { flex: 1 1 auto; min-width: 0; }
+.sp-line.is-adding .sp-new-input { flex: 1 1 auto; width: auto; min-width: 0; }
+.sp-new-close { flex: none; font: inherit; font-size: 15px; font-weight: 650; min-height: 44px; padding: 6px 8px; border: 0; background: none; color: var(--accent); cursor: pointer; }
 .sp-chip { flex: none; font: inherit; font-size: 15px; font-weight: 650; min-height: 42px; padding: 7px 16px; border-radius: 21px; cursor: pointer;
   border: 1.5px solid var(--border2, var(--border)); background: var(--bg2, var(--bg)); color: var(--text);
   white-space: nowrap; -webkit-tap-highlight-color: transparent; touch-action: manipulation; transition: transform .12s ease, background .15s ease; }
@@ -83,3 +96,6 @@
 #modalHechoDatos .hecho-modal-body > #hechoSessionPassages { order: 6; }
 #modalHechoDatos .hecho-modal-body > #hechoSessionPase { order: 3; margin: 2px 0 10px; }
 #hechoSessionPase[hidden] { display: none !important; }
+
+/* v586: en el teléfono el rótulo quitaba sitio a los pasajes, con «＋ Nuevo» fijo al lado. */
+@media (max-width: 480px) { .sp-line .sp-label { display: none; } }

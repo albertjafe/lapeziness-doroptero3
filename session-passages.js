@@ -199,6 +199,55 @@
     chips.classList.toggle('fade-end', more > 2 && chips.scrollLeft < more - 2);
   }
 
+  // La fila (v586): los pasajes se deslizan en .sp-chips y «＋ Nuevo» va aparte,
+  // fijo a la derecha; al final de la fila quedaba fuera de la pantalla con
+  // muchos pasajes. Al añadir, el campo baja a su propia línea y es siempre el
+  // mismo elemento: si se rehiciera, el iPhone cerraría el teclado en cada uno.
+  function paintLine(row, opts) {
+    let line = row.querySelector('.sp-line');
+    if (!line) {
+      row.innerHTML = '<div class="sp-line"><div class="sp-chips"></div><div class="sp-tail"></div></div><div class="sp-below"></div>';
+      line = row.querySelector('.sp-line');
+    }
+    const box = line.querySelector('.sp-chips');
+    const tail = line.querySelector('.sp-tail');
+    const below = row.querySelector('.sp-below');
+    const left = line.dataset.key === opts.key ? box.scrollLeft : 0;
+    line.dataset.key = opts.key;
+    box.innerHTML = opts.chips;
+    box.scrollLeft = left;
+    line.classList.toggle('is-adding', !!opts.adding);
+    if (opts.adding) {
+      if (!tail.querySelector('.sp-new-input')) {
+        tail.innerHTML = '<span class="sp-new"><input type="text" class="sp-new-input" maxlength="80" placeholder="Nombre del pasaje" aria-label="Nombre del pasaje nuevo" autocomplete="off" enterkeyhint="done">' +
+          '<button type="button" class="sp-new-ok" data-sp-act="save">Añadir</button>' +
+          '<button type="button" class="sp-new-close" data-sp-act="close">Listo</button></span>';
+      }
+    } else {
+      tail.innerHTML = opts.canAdd ? '<button type="button" class="sp-chip sp-add" data-sp-act="add" aria-label="Añadir un pasaje">＋ ' + (opts.any ? 'Nuevo' : 'Pasaje') + '</button>' : '';
+    }
+    below.innerHTML = opts.below || '';
+    markOverflow(row);
+  }
+
+  // Dentro del mismo toque: con un temporizador, el iPhone no saca el teclado.
+  function focusNew(row) {
+    const input = row && row.querySelector('.sp-new-input');
+    if (input) { try { input.focus({ preventScroll: true }); } catch (e) {} }
+    return input;
+  }
+
+  // Recién añadido: campo vacío para el siguiente y el nuevo a la vista.
+  function readyForNext(row, id) {
+    const input = focusNew(row);
+    if (input) input.value = '';
+    const box = row && row.querySelector('.sp-chips');
+    const chip = box && Array.from(box.querySelectorAll('[data-sp-id]')).find(b => same(b.dataset.spId, id));
+    if (!chip) return;
+    box.scrollLeft += chip.getBoundingClientRect().left - box.getBoundingClientRect().left - (box.clientWidth - chip.offsetWidth) / 2;
+    markOverflow(row);
+  }
+
   function renderRow(force) {
     const row = ensureRow();
     if (!row) return;
@@ -213,27 +262,21 @@
     Live.render(force);
     if (!force && signature === lastSignature) { markOverflow(row); return; }
     lastSignature = signature;
-    if (!idle) { row.hidden = true; row.replaceChildren(); return; }
+    if (!idle) { adding = false; row.hidden = true; row.replaceChildren(); return; }
     row.hidden = false;
     const pase = Pase.chipHtml(plan);
-    if (!target) { row.innerHTML = '<div class="sp-chips">' + pase + '</div>'; markOverflow(row); return; }
+    if (!target) { paintLine(row, { key: '', chips: pase }); return; }
     const showMov = !target.movId;
     const chips = list.map(r => {
       const on = picked.includes(String(r.id));
       return '<button type="button" class="sp-chip' + (on ? ' is-on' : '') + '" aria-pressed="' + on + '" data-sp-id="' + esc(r.id) + '">' +
         (on ? '✓ ' : '') + esc(r.name) + (showMov && r.movement ? ' <small>' + esc(r.movement) + '</small>' : '') + '</button>';
     }).join('');
-    const add = adding
-      ? '<span class="sp-new"><input type="text" class="sp-new-input" maxlength="80" placeholder="Nombre del pasaje" aria-label="Nombre del pasaje nuevo" enterkeyhint="done">' +
-        '<button type="button" class="sp-new-ok" data-sp-act="save">OK</button></span>'
-      : '<button type="button" class="sp-chip sp-add" data-sp-act="add" aria-label="Añadir un pasaje">＋ ' + (list.length ? 'Nuevo' : 'Pasaje') + '</button>';
     // Una sola línea: el botón «Iniciar» tiene que seguir a la vista en el iPhone.
-    row.innerHTML = '<div class="sp-chips">' + pase + '<span class="sp-sep" aria-hidden="true"></span><span class="sp-label">Pasajes</span>' + chips + add + '</div>';
-    markOverflow(row);
-    if (adding) {
-      const input = row.querySelector('.sp-new-input');
-      if (input) setTimeout(() => input.focus(), 30);
-    }
+    paintLine(row, {
+      key: targetKey(target), adding, canAdd: true, any: list.length > 0,
+      chips: pase + '<span class="sp-sep" aria-hidden="true"></span><span class="sp-label">Pasajes</span>' + chips,
+    });
   }
 
   function saveNew() {
@@ -242,14 +285,26 @@
     const name = input ? input.value : '';
     const target = currentTarget();
     const S = Sections();
-    adding = false;
-    if (!target || !S || !String(name).trim()) { renderRow(true); return; }
+    // En blanco = no hay más que añadir.
+    if (!target || !S || !String(name).trim()) { adding = false; renderRow(true); return; }
     const database = appDb();
     const created = S.register(database, target.obraId, name, new Date(), target.movId || null);
-    if (!created) { toast('Ese nombre ya existe en otro movimiento'); renderRow(true); return; }
+    if (!created) { toast('Ese nombre ya existe en otro movimiento'); focusNew(row); return; }
     if (!picked.includes(String(created.id))) picked.push(String(created.id));
     storePick(target);
     persist();
+    renderRow(true);
+    readyForNext(row, created.id);
+  }
+
+  // «Listo» guarda también lo que haya quedado escrito.
+  function closeNew() {
+    const input = doc.querySelector('#cronoPassagePick .sp-new-input');
+    if (input && input.value.trim()) {
+      saveNew();
+      if (input.value.trim()) return; // no se pudo: el nombre sigue ahí
+    }
+    adding = false;
     renderRow(true);
   }
 
@@ -259,7 +314,8 @@
     if (btn.dataset.spAct === 'pase') { Pase.openPlanner(); return; }
     const target = currentTarget();
     if (!target) return;
-    if (btn.dataset.spAct === 'add') { adding = true; renderRow(true); return; }
+    if (btn.dataset.spAct === 'add') { adding = true; renderRow(true); focusNew(doc.getElementById('cronoPassagePick')); return; }
+    if (btn.dataset.spAct === 'close') { closeNew(); return; }
     if (btn.dataset.spAct === 'save') { saveNew(); return; }
     const id = btn.dataset.spId;
     if (!id) return;
@@ -664,25 +720,23 @@
       const extra = list.filter(x => !ids.has(String(x.id)));
       const chips = mine.map(p => '<button type="button" class="sp-chip is-on' + (editing === String(p.id) ? ' is-editing' : '') + '" aria-pressed="true" aria-label="' + esc('Nota de ' + p.name) + '" data-sp-id="' + esc(p.id) + '">✓ ' + esc(p.name) + (p.note ? ' <small>✎</small>' : '') + '</button>').join('') +
         extra.map(x => '<button type="button" class="sp-chip" aria-pressed="false" data-sp-id="' + esc(x.id) + '">' + esc(x.name) + (!t.movId && x.movement ? ' <small>' + esc(x.movement) + '</small>' : '') + '</button>').join('');
-      const add = adding
-        ? '<span class="sp-new"><input type="text" class="sp-new-input" maxlength="80" placeholder="Nombre del pasaje" aria-label="Nombre del pasaje nuevo" enterkeyhint="done">' +
-          '<button type="button" class="sp-new-ok" data-sp-act="save">OK</button></span>'
-        : (t ? '<button type="button" class="sp-chip sp-add" data-sp-act="add" aria-label="Añadir un pasaje">＋ ' + (list.length ? 'Nuevo' : 'Pasaje') + '</button>' : '');
-      let html = '<div class="sp-chips">' + pase + (t || mine.length ? '<span class="sp-sep" aria-hidden="true"></span><span class="sp-label">Pasajes</span>' + chips + add : '') + '</div>';
+      let html = '';
       const p = editing ? mine.find(x => same(x.id, editing)) : null;
       if (p) {
         const bpm = metronomeBpm();
-        html += '<div class="sp-live-note">' +
+        html = '<div class="sp-live-note">' +
           '<input type="text" class="sp-note sp-live-input" maxlength="300" value="' + esc(p.note || '') + '" placeholder="' + esc(p.name) + ': p. ej. sale limpio a ♩=120" aria-label="' + esc('Nota de ' + p.name) + '" enterkeyhint="done">' +
           (bpm ? '<button type="button" class="sp-bpm" data-sp-act="bpm" aria-label="Añadir el tempo del metrónomo">♩ ' + bpm + '</button>' : '') +
           '<button type="button" class="sp-new-ok" data-sp-act="note-ok">OK</button>' +
           '<button type="button" class="sp-live-remove" data-sp-act="remove" aria-label="' + esc('Quitar ' + p.name + ' de la sesión') + '">Quitar</button>' +
         '</div>';
       }
-      row.innerHTML = html;
-      markOverflow(row);
-      const focus = row.querySelector(adding ? '.sp-new-input' : '.sp-live-input');
-      if (focus && (adding || editing)) setTimeout(() => { try { focus.focus(); } catch (e) {} }, 30);
+      paintLine(row, {
+        key: targetKey(t), adding: adding && !!t, canAdd: !!t, any: list.length > 0, below: html,
+        chips: pase + (t || mine.length ? '<span class="sp-sep" aria-hidden="true"></span><span class="sp-label">Pasajes</span>' + chips : ''),
+      });
+      const note = row.querySelector('.sp-live-input');
+      if (note) { try { note.focus({ preventScroll: true }); } catch (e) {} }
     }
 
     function saveNote() {
@@ -700,13 +754,24 @@
       const name = input ? input.value : '';
       const t = liveTarget();
       const S = Sections();
-      adding = false;
-      if (!t || !S || !String(name).trim()) { render(true); return; }
+      const row = doc.getElementById('cronoPassageLive');
+      if (!t || !S || !String(name).trim()) { adding = false; render(true); return; }
       const created = S.register(appDb(), t.obraId, name, new Date(), t.movId || null);
-      if (!created) { toast('Ese nombre ya existe en otro movimiento'); render(true); return; }
+      if (!created) { toast('Ese nombre ya existe en otro movimiento'); focusNew(row); return; }
       const r = ensureRun();
       if (r && !r.passages.some(x => same(x.id, created.id))) { r.passages.push(passageRef(created)); writeJson(RUN_KEY, r); }
       persist();
+      render(true);
+      readyForNext(row, created.id);
+    }
+
+    function closeNew() {
+      const input = doc.querySelector('#cronoPassageLive .sp-new-input');
+      if (input && input.value.trim()) {
+        addNew();
+        if (input.value.trim()) return;
+      }
+      adding = false;
       render(true);
     }
 
@@ -715,7 +780,8 @@
       if (!btn) return;
       const act = btn.dataset.spAct;
       if (act === 'pase') { Pase.openPlanner(); return; }
-      if (act === 'add') { editing = null; adding = true; render(true); return; }
+      if (act === 'add') { editing = null; adding = true; render(true); focusNew(doc.getElementById('cronoPassageLive')); return; }
+      if (act === 'close') { closeNew(); return; }
       if (act === 'save') { addNew(); return; }
       if (act === 'note-ok') { saveNote(); return; }
       if (act === 'bpm') {

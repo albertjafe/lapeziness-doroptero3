@@ -593,3 +593,12 @@ html body.crono-running #view-cronometro #cronoRunDrawer[data-tab="pasajes"] .cr
   #modalHechoDatos .hecho-pass-options { width: 100%; }
   #modalHechoDatos .hecho-pass-options button { flex: 1; }
 }
+
+/* v586: «＋ Añadir» en la cabecera, que se queda arriba al bajar por la lista. */
+#view-cronometro .crono-passage-tracker:not(.is-empty) .crono-passage-head {
+  position: sticky; top: 0; z-index: 5; padding: 4px 2px; background: var(--bg2);
+}
+#view-cronometro .crono-passage-head > small { flex: 1 1 auto; }
+#view-cronometro .crono-passage-head > .crono-passage-add { flex: none; padding: 0 14px; }
+.passage-another-btn { grid-column: 1 / -1; order: 2; }
+.passage-another-btn[hidden] { display: none !important; }

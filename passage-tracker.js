@@ -820,12 +820,14 @@
         '    <span></span>',
         '    <button type="button" class="modal-btn secondary" id="passageEditorCancel">Cancelar</button>',
         '    <button type="button" class="modal-btn primary" id="passageEditorSave">Guardar</button>',
+        '    <button type="button" class="modal-btn secondary passage-another-btn" id="passageEditorAnother">Guardar y añadir otro</button>',
         '  </div>',
         '</div>'
       ].join('');
       document.body.appendChild(overlay);
       overlay.querySelector('#passageEditorCancel').addEventListener('click', () => closeAppModal('modalPassageEditor'));
-      overlay.querySelector('#passageEditorSave').addEventListener('click', savePassageEditor);
+      overlay.querySelector('#passageEditorSave').addEventListener('click', () => savePassageEditor());
+      overlay.querySelector('#passageEditorAnother').addEventListener('click', () => savePassageEditor(true));
       overlay.querySelector('#passageDeleteBtn').addEventListener('click', deleteEditingPassage);
       overlay.querySelector('#passageEditorName').addEventListener('keydown', event => {
         if (event.key === 'Enter') { event.preventDefault(); savePassageEditor(); }
@@ -893,11 +895,12 @@
     document.getElementById('passageEditorName').value = passage ? passage.name || '' : '';
     document.getElementById('passageEditorDifficulty').value = passage && passage.difficulty != null ? Number(passage.difficulty).toFixed(1) : '7.0';
     document.getElementById('passageDeleteBtn').hidden = !passage;
+    document.getElementById('passageEditorAnother').hidden = !!passage;
     openAppModal('modalPassageEditor');
     setTimeout(() => document.getElementById('passageEditorName')?.focus(), 60);
   }
 
-  function savePassageEditor() {
+  function savePassageEditor(another) {
     const target = currentTarget();
     const existing = editingPassageId ? passageById(editingPassageId) : null;
     if (!existing && (!target || target.general)) { toast('Selecciona una obra o movimiento para añadir este pasaje'); return; }
@@ -924,6 +927,14 @@
       });
     }
     persistData();
+    if (another && !existing) {
+      const input = document.getElementById('passageEditorName');
+      input.value = '';
+      input.focus();
+      renderPanel();
+      toast('«' + name + '» añadido');
+      return;
+    }
     closeAppModal('modalPassageEditor');
     renderPanel();
   }
@@ -1049,6 +1060,12 @@
     const movement = movementForTarget(target);
     context.textContent = target.general ? 'Todas las obras' : (movement ? (movement.name || movement.nombre || 'Movimiento') : 'Obra completa');
     head.append(title, context);
+    // En la cabecera fija (v586): al final de la lista había que bajar hasta el último pasaje.
+    if (!target.general) {
+      const add = makeButton('crono-passage-add', '＋ Añadir', 'Añadir otro pasaje difícil');
+      add.addEventListener('click', () => openPassageEditor(null));
+      head.appendChild(add);
+    }
     panel.appendChild(head);
 
     const curve = makeLearningCurve(target, passages);
@@ -1088,11 +1105,6 @@
     });
     panel.appendChild(list);
 
-    if (!target.general) {
-      const add = makeButton('crono-passage-add', '＋ Añadir', 'Añadir otro pasaje difícil');
-      add.addEventListener('click', () => openPassageEditor(null));
-      panel.appendChild(add);
-    }
   }
 
   function renderLiveTimes() {

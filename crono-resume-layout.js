@@ -134,7 +134,7 @@ function loadPianoCompanion(id, src, cssId, cssHref) {
 (function loadPassageTracker() {
   'use strict';
   if (window.PassageTracker) return;
-  loadPianoCompanion('passageTrackerScript', './passage-tracker.js?v=374', 'passageTrackerStyles', './passage-tracker.css?v=377');
+  loadPianoCompanion('passageTrackerScript', './passage-tracker.js?v=586', 'passageTrackerStyles', './passage-tracker.css?v=586');
 }());
 
 /* Eventos: búsqueda de repertorio pensada para bibliotecas grandes. */

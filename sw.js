@@ -1,4 +1,4 @@
-const CACHE = 'estudio-v585';
+const CACHE = 'estudio-v586';
 const SAFE_PROMOTION_MARKER = './__safe-promotion-v1';
 const ASSETS = [
   "./supabase-sdk-v2-116-0.js",
@@ -93,8 +93,8 @@ const ASSETS = [
   "./manifest.json",
   "./metronome.js?v=368",
   "./pase-liquid-direct-touch.js?v=342",
-  "./passage-tracker.css?v=377",
-  "./passage-tracker.js?v=374",
+  "./passage-tracker.css?v=586",
+  "./passage-tracker.js?v=586",
   "./passage-tracker-resilience.js?v=372",
   "./piano-rooms-core.js?v=461",
   "./piano-rooms.css?v=369",
@@ -156,8 +156,8 @@ const ASSETS = [
   "./study-journey.css?v=476",
   "./diario-sections.js?v=537",
   "./diario.js?v=547",
-  "./session-passages.js?v=547",
-  "./session-passages.css?v=547",
+  "./session-passages.js?v=586",
+  "./session-passages.css?v=586",
   "./crono-minimal.js?v=547",
   "./crono-minimal.css?v=547",
   "./diario.css?v=535",
