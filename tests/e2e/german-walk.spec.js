@@ -33,7 +33,9 @@ async function open(page, settings = { audioKey: KEY, walkThink: '3' }) {
   }, data);
   await page.goto('/');
   await page.waitForFunction(() => window.GermanStudy && window.UpdateSafety && window.DeutschWalk);
-  await page.evaluate(() => { try { closeModal('modalCloudSync'); } catch (e) {} showView('deutsch'); });
+  // La ventana de entrar en la cuenta se abre con retraso (más en una máquina lenta) y taparía el botón.
+  await page.addStyleTag({ content: '#modalCloudSync { display: none !important; }' });
+  await page.evaluate(() => showView('deutsch'));
   await page.locator('[data-dk="walk"]').click();
 }
 const press = (page, k) => page.evaluate(k => window.__ms[k](), k);
