@@ -7,7 +7,7 @@
  * media app como antes (~1 s por toque en un iPhone). */
 (function(root) {
   'use strict';
-  const R = root.GermanRewards, P = root.PianoRewards, T = root.GermanSession, K = root.DeutschCore, I = root.GermanImport;
+  const R = root.GermanRewards, P = root.PianoRewards, T = root.GermanSession, K = root.DeutschCore, I = root.GermanImport, W = root.DeutschWalk;
   const doc = root.document;
   const MIN_S = R.CONFIG.minimumSeconds, MIN_LABEL = (MIN_S / 60) + ' min';
   const GRADE_LABELS = ['Otra vez', 'Difícil', 'Bien', 'Fácil'];
@@ -115,6 +115,8 @@
   let dirty = false, flushTimer = null;
   let ls = null; // hoja «Escuchar y traducir» abierta (ver más abajo)
   let os = null; // hoja «Ordenar la frase» abierta
+  let wk = null; // hoja «Escuchar paseando» abierta
+  const walking = () => !!(wk && wk.player && !wk.player.state().paused);
   let listenTypedAt = 0, reviewTypedAt = 0, padAt = 0;
   // Mientras escribes en «Escuchar y traducir», ni el guardado del documento
   // entero (~6 MB) ni la sincronización con la nube compiten con la tecla
@@ -141,7 +143,7 @@
     // abierto se guarda cada 5 min; siempre al cerrarlo y al cambiar de app.
     // «Escuchar y traducir» cuenta como repaso: antes se guardaba cada 30 s y,
     // con un documento de ~6 MB, cada guardado congelaba ~0,5 s lo que escribías.
-    if (!flushTimer) flushTimer = setTimeout(idleFlush, reviewOpen() || ls || os || cs ? 300000 : 30000);
+    if (!flushTimer) flushTimer = setTimeout(idleFlush, reviewOpen() || ls || os || cs || wk ? 300000 : 30000);
   }
   function idleFlush() {
     flushTimer = null;
@@ -212,7 +214,7 @@
       if (!lease || lease.token !== lockToken) { s.status = 'paused'; ownsLock = false; paint(); return; }
       localStorage.setItem('german_lease_v1', JSON.stringify({ token: lockToken, until: now + 15000 }));
     }
-    const running = T.tick(s, { now, lastTick, lastInteraction, visible: s.mode === 'free' || counting(), allowBackground: s.mode === 'free' });
+    const running = T.tick(s, { now, lastTick, lastInteraction, visible: s.mode === 'free' || (s.mode === 'walk' ? walking() : counting()), allowBackground: s.mode === 'free' || (s.mode === 'walk' && walking()) });
     lastTick = now;
     const qualified = todaySeconds() >= MIN_S;
     touch();
@@ -232,7 +234,7 @@
     if (!s) {
       const goal = activeGoal();
       s = T.create({ id: uid(), deviceId, goalId: goal ? goal.id : null, queue: [] });
-      s.mode = mode; s.activity = mode === 'free' ? 'free-study' : mode === 'listen' ? 'listen' : mode === 'order' ? 'order' : mode === 'cases' ? 'cases' : 'cards';
+      s.mode = mode; s.activity = mode === 'free' ? 'free-study' : mode === 'listen' ? 'listen' : mode === 'order' ? 'order' : mode === 'cases' ? 'cases' : mode === 'walk' ? 'walk' : 'cards';
       study().sessions.push(s);
     }
     activeId = s.id;
@@ -626,18 +628,24 @@
     if (store().settings.autoSpeak === 'back') speak(cardTexts(rv.card, true).aText || cardTexts(rv.card, true).qText);
   }
 
-  function grade(g) {
-    if (!rv || !rv.card || !rv.revealed) return;
+  // Apunta una respuesta (repaso y «Escuchar paseando») y pone al día el modelo.
+  function record(card, g, think) {
     const m = getModel(), s = store(), now = Date.now();
-    const card = rv.card, before = m.states.get(card.id);
+    const before = m.states.get(card.id);
     const review = { id: shortId('r'), c: card.id, t: now, g };
-    const think = now - rv.shownAt;
     if (think > 0) review.d = Math.min(120000, think);
     s.reviews.push(review);
     const after = K.answer(before, g, now, m.cfg);
     m.states.set(card.id, after);
     m.history.push({ id: review.id, c: card.id, t: now, g, d: review.d || 0, from: before.phase, ivl: after.ivl });
     m.sig = [s.cards.length, s.reviews.length, s.decks.length, s.settings.updatedAt || '', m.day].join('|');
+    return { review, before };
+  }
+
+  function grade(g) {
+    if (!rv || !rv.card || !rv.revealed) return;
+    const card = rv.card;
+    const { review, before } = record(card, g, Date.now() - rv.shownAt);
     rv.undo.push({ review, before, wasNew: before.phase === 'new', wasReview: before.phase === 'review', again: g === 1 });
     if (rv.undo.length > 50) rv.undo.shift();
     if (before.phase === 'new') rv.shownNew++; else if (before.phase === 'review') rv.shownReview++;
@@ -796,6 +804,7 @@
     if (ls) endListen();
     if (os) endOrder();
     if (cs) endCases();
+    if (wk) endWalk();
     if (reviewOpen()) paintReview(); else paint();
   }
 
@@ -812,6 +821,94 @@
         '<li>' + speakBtn(e.de) + '<div><p lang="de">' + esc(e.de) + '</p>' + (e.es ? '<small>' + esc(e.es) + '</small>' : '') + '</div></li>').join('') + '</ul>' : '') +
       (x.example && x.extra ? '<div class="dk-exs-extra">' + multiline(x.extra) + '</div>' : ''),
       'dk-sheet-examples');
+  }
+
+  // ---------- Escuchar paseando (deutsch-walk.js) ----------
+  // Oyes el español, piensas, suena el alemán. Todo se puede hacer con los
+  // botones de los cascos y la pantalla bloqueada. Sin recuentos.
+  const WALK_THINK = [['3', 'Corta'], ['5', 'Normal'], ['8', 'Larga'], ['wait', 'Hasta que pulse']];
+  const walkThink = () => { const v = String(store().settings.walkThink || '5'); return W.THINK[v] ? v : '5'; };
+  async function openWalk() {
+    const own = wk = { items: null, error: '', player: null, done: false };
+    openSheet('Escuchar paseando', '', 'dk-sheet-walk');
+    paintWalk();
+    const m = getModel();
+    try {
+      const items = await W.load(W.pick(m.active, m.states, { route: m.route }), store().settings.audioKey);
+      if (wk !== own) return;
+      own.items = items;
+      if (!items.length) own.error = 'Aún no hay voces grabadas para tus tarjetas.';
+    } catch (e) {
+      if (wk !== own) return;
+      own.error = e && e.message === 'sin clave' ? 'Este aparato aún no ha recibido la clave de las voces. Sincroniza y vuelve a abrirlo.' : 'No se han podido cargar las voces. Mira la conexión y vuelve a intentarlo.';
+    }
+    paintWalk();
+  }
+  function startWalk() {
+    if (!wk || !wk.items || !wk.items.length || wk.player) return;
+    const own = wk;
+    own.done = false;
+    own.player = W.player(own.items, walkThink(), {
+      mark(card, good) {
+        if (W.shouldRecord(getModel().states.get(card.id), good)) { record(card, good ? 3 : 1); touch(); }
+      },
+      change() { if (wk === own) paintWalk(); },
+      playing(on) { if (wk !== own) return; if (on) resumeIfPaused(); else { pause(); if (doc.hidden) flush(); } paintWalk(); },
+      done() { if (wk !== own) return; own.player.destroy(); own.player = null; own.done = true; own.items = null; closeWalkSession(); paintWalk(); },
+    });
+    own.player.start();
+    paintWalk();
+    ensureSession('walk').then(ok => {
+      if (wk !== own || !own.player) { if (ok) closeWalkSession(); return; }
+      if (!ok) toast('El tiempo de esta sesión se cuenta en la otra pestaña.');
+      else if (!walking()) pause();
+    });
+  }
+  function closeWalkSession() {
+    const s = current();
+    if (s && s.mode === 'walk') finishSession(); else flush();
+  }
+  function endWalk() {
+    const own = wk;
+    if (own.player) { pause(); own.player.destroy(); }
+    wk = null;
+    closeWalkSession();
+  }
+  function onWalkClick(act, b) {
+    if (!wk) return;
+    if (act === 'walk-think') { store().settings.walkThink = b.dataset.v; touch(); return paintWalk(); }
+    if (act === 'walk-start') return startWalk();
+    if (act === 'walk-retry') return openWalk();
+    if (!wk.player) return;
+    if (act === 'walk-next') return wk.player.next();
+    if (act === 'walk-prev') return wk.player.prev();
+    if (act === 'walk-toggle') return wk.player.toggle();
+  }
+  function paintWalk() {
+    const body = $('dkSheetBody');
+    if (!wk || !body || doc.hidden) return;
+    const help = '<ul class="dk-walk-help"><li><b>Siguiente</b> (dos toques en los AirPods): oír ya la respuesta. Después de oírla: <b>me la sabía</b>.</li>' +
+      '<li><b>Anterior</b> (tres toques): <b>no me la sabía</b>. Vuelve a salir al poco rato.</li>' +
+      '<li><b>Pausa</b> (un toque): para y sigue.</li></ul>';
+    if (wk.player) {
+      const st = wk.player.state();
+      body.innerHTML = '<div class="dk-walk-card"><p class="dk-q ' + sizeClass(st.card.front) + '">' + multiline(st.card.front) + '</p>' +
+          (st.revealed ? '<p class="dk-a ' + sizeClass(st.card.back) + '" lang="de">' + multiline(st.card.back) + '</p>' + (st.card.example ? '<p class="dk-ex" lang="de">' + esc(st.card.example) + '</p>' : '') : '') + '</div>' +
+        '<div class="dk-walk-pad"><button type="button" data-dk="walk-prev">No me la sabía</button>' +
+          '<button type="button" class="dk-primary" data-dk="walk-next">' + (st.revealed ? 'Me la sabía' : 'Oír la respuesta') + '</button>' +
+          '<button type="button" class="dk-walk-pause" data-dk="walk-toggle">' + (st.paused ? 'Seguir' : 'Pausa') + '</button></div>' +
+        '<details class="dk-walk-more"><summary>Con los cascos</summary>' + help + '</details>';
+      return;
+    }
+    if (wk.done) {
+      body.innerHTML = '<p class="dk-walk-intro">Tanda terminada.</p><div class="dk-sheet-actions"><button type="button" data-dk="sheet-close">Cerrar</button><span class="dk-grow"></span><button type="button" class="dk-primary" data-dk="walk-retry">Otra tanda</button></div>';
+      return;
+    }
+    const v = walkThink();
+    body.innerHTML = '<p class="dk-walk-intro">Oyes la tarjeta en español, piensas y suena en alemán con un ejemplo. Va sola: puedes bloquear el móvil y guardarlo. Si no pulsas nada, no se apunta nada.</p>' + help +
+      '<div class="dk-walk-think" role="group" aria-label="Pausa para pensar"><span>Pausa para pensar</span><div>' + WALK_THINK.map(([k, l]) => '<button type="button" data-dk="walk-think" data-v="' + k + '" aria-pressed="' + (k === v) + '">' + l + '</button>').join('') + '</div></div>' +
+      (wk.error ? '<p class="dk-error" role="alert">' + esc(wk.error) + '</p><button type="button" data-dk="walk-retry">Reintentar</button>' :
+        '<button type="button" class="dk-primary dk-walk-start" data-dk="walk-start"' + (wk.items ? '' : ' disabled') + '>' + (wk.items ? 'Empezar' : 'Preparando las voces…') + '</button>');
   }
 
   // ---------- Escuchar y traducir ----------
@@ -1637,10 +1734,11 @@
 
   function onSheetClick(e) {
     const b = e.target.closest('[data-dk]');
-    if (e.target.id === 'dkSheet') { closeSheet(); return; }
+    if (e.target.id === 'dkSheet') { if (!(wk && wk.player)) closeSheet(); return; } // paseando, un roce en el fondo no la cierra
     if (!b) return;
     const act = b.dataset.dk, id = b.dataset.id;
     if (act === 'speak-text') return speak(b.dataset.text);
+    if (act.startsWith('walk-')) return onWalkClick(act, b);
     if (act.startsWith('listen-') && onListenClick(act)) return;
     if (act.startsWith('order-') && onOrderClick(act, b)) return;
     if (act.startsWith('case-') && onCaseClick(act, b)) return;
@@ -1786,7 +1884,7 @@
         '<button type="button" data-dk="browse"><span aria-hidden="true">⌕</span>Buscar</button>' +
         '<button type="button" data-dk="stats"><span aria-hidden="true">▦</span>Progreso</button>' +
         '<button type="button" data-dk="settings"><span aria-hidden="true">⚙</span>Ajustes</button>' +
-      '</nav>' + noiseHtml('bn-deutsch') + decks +
+      '</nav>' + (m.all.length && W ? '<button type="button" class="dk-side-card dk-walk-entry" data-dk="walk"><b>Escuchar paseando</b><small>Tus tarjetas de oído, con los cascos y el móvil guardado.</small></button>' : '') + noiseHtml('bn-deutsch') + decks +
       '<div class="dk-side">' + (m.all.length ? '<button type="button" class="dk-side-card dk-listen-entry" data-dk="listen"><span class="dk-eyebrow">Escuchar y traducir</span><b>¿Qué significa?</b><small>Oyes una frase de tus ejemplos, la escribes en alemán y dices qué significa.</small></button>' +
         '<button type="button" class="dk-side-card dk-order-entry" data-dk="order"><span class="dk-eyebrow">Ordenar la frase</span><b>¿Dónde va el verbo?</b><small>Las palabras de una de tus frases, desordenadas: ponlas en orden.</small></button>' +
         '<button type="button" class="dk-side-card dk-case-entry" data-dk="cases"><span class="dk-eyebrow">El artículo y el caso</span><b>¿der, den o dem?</b><small>En tus frases faltan los artículos: elige y mira por qué.</small></button>' : '') + (s && s.mode === 'free' ? '' :
@@ -1807,6 +1905,7 @@
     if (act === 'browse') return openBrowse('');
     if (act === 'stats') return openStats();
     if (act === 'listen') return openListen();
+    if (act === 'walk') return openWalk();
     if (act === 'order') return openOrder();
     if (act === 'cases') return openCases();
     if (act === 'settings') return openSettings();
@@ -1851,6 +1950,7 @@
         '<span class="dk-hoy-go">' + go + '</span>' +
       '</button>' +
       (sm.cards ? '<div class="dk-hoy-more">' +
+        '<button type="button" onclick="GermanStudy.walk()">Escuchar paseando</button>' +
                 '<button type="button" onclick="GermanStudy.listen()">Escuchar y traducir</button>' +
         '<button type="button" onclick="GermanStudy.order()">Ordenar frases</button>' +
         '<button type="button" onclick="GermanStudy.cases()">der, den o dem</button>' +
@@ -1887,12 +1987,12 @@
     root.addEventListener('app:viewchange', e => {
       const name = e.detail && e.detail.name;
       if (name === 'deutsch') paint();
-      else if (!reviewOpen()) { const s = current(); if (s && s.mode !== 'free') pause(); }
+      else if (!reviewOpen() && !wk) { const s = current(); if (s && s.mode !== 'free') pause(); }
       if (name === 'session') refreshEntryPoints();
     });
     doc.addEventListener('visibilitychange', () => {
-      if (doc.hidden) { advance(); const s = current(); if (s && s.mode !== 'free') pause(); flush(); }
-      else lastTick = Date.now();
+      if (doc.hidden) { advance(); const s = current(); if (s && s.mode !== 'free' && !(s.mode === 'walk' && walking())) pause(); flush(); }
+      else { lastTick = Date.now(); if (wk) paintWalk(); }
     });
     root.addEventListener('pagehide', () => { try { advance(); const s = current(); if (s && s.mode !== 'free') pause(); flush(); } catch (e) {} unlock(); });
     root.addEventListener('storage', e => { if (e.key === 'alberto_piano_v2' && !ownsLock) { invalidate(); if (doc.body.dataset.view === 'deutsch' && !reviewOpen()) paint(); } });
@@ -1917,6 +2017,7 @@
     open: () => root.showView('deutsch'),
     review: deckKey => openReview(deckKey || null),
     listen: () => { root.showView('deutsch'); return openListen(); },
+    walk: () => { root.showView('deutsch'); return openWalk(); },
     order: () => { root.showView('deutsch'); return openOrder(); },
     cases: () => { root.showView('deutsch'); return openCases(); },
     typingDelay,
