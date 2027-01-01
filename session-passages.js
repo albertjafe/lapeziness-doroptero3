@@ -99,14 +99,24 @@
   }
 
   // ---------- Estado local ----------
+  // localStorage puede estar lleno (v584): lo que no quepa vive en memoria, y la
+  // sesión en marcha va además en el estado del cronómetro, que tiene IndexedDB.
+  const memory = new Map();
   function readJson(key) {
+    if (memory.has(key)) return memory.get(key);
+    if (key === RUN_KEY) { const st = cronoState(); if (st && st.passageRun) return st.passageRun; }
     try { return JSON.parse(root.localStorage.getItem(key) || 'null'); } catch (e) { return null; }
   }
   function writeJson(key, value) {
+    memory.delete(key);
+    if (key === RUN_KEY) {
+      const st = cronoState();
+      if (st) { st.passageRun = value || null; try { root.cronoSaveState(); } catch (e) {} }
+    }
     try {
       if (value == null) root.localStorage.removeItem(key);
       else root.localStorage.setItem(key, JSON.stringify(value));
-    } catch (e) {}
+    } catch (e) { memory.set(key, value); }
   }
   function appDb() {
     try { if (typeof db !== 'undefined' && db) return db; } catch (e) {}
@@ -260,6 +270,7 @@
     const plan = idle ? Pase.idlePlan() : null;
     const signature = [idle, targetKey(target), adding, picked.join(','), list.map(r => r.id + ':' + r.name).join(','), JSON.stringify(plan)].join('#');
     Live.render(force);
+    if (root.PassageIndex && root.PassageIndex.render) root.PassageIndex.render(force);
     if (!force && signature === lastSignature) { markOverflow(row); return; }
     lastSignature = signature;
     if (!idle) { adding = false; row.hidden = true; row.replaceChildren(); return; }
@@ -319,7 +330,14 @@
     if (btn.dataset.spAct === 'save') { saveNew(); return; }
     const id = btn.dataset.spId;
     if (!id) return;
-    picked = picked.includes(id) ? picked.filter(x => x !== id) : picked.concat(id);
+    toggle(id);
+  }
+
+  function toggle(id) {
+    const target = currentTarget();
+    if (!target) return;
+    syncPick(target);
+    picked = picked.includes(String(id)) ? picked.filter(x => x !== String(id)) : picked.concat(String(id));
     storePick(target);
     renderRow(true);
   }
@@ -620,12 +638,55 @@
     // la sesión o al terminar.
     if (!target) { writeJson(RUN_KEY, null); return; }
     const rows = targetKey(target) === pickTarget ? choices(appDb(), target).filter(r => picked.includes(String(r.id))) : [];
+    // El tiempo empieza en el primero que se tocó.
+    const first = picked.find(id => rows.some(r => same(r.id, id)));
     writeJson(RUN_KEY, {
       runId: String(state.runId),
       obraId: target.obraId,
       movId: target.movId,
+      startedAt: new Date(state.startTs || Date.now()).toISOString(),
       passages: rows.map(passageRef),
+      focus: first ? { id: first, from: 0 } : null,
     });
+  }
+
+  // ---------- Tiempo de cada pasaje (v589) ----------
+  // El reloj del pasaje marcado: descuenta las pausas y respeta el tope de 2 h.
+  function elapsedMs() {
+    let ms = 0, max = 120;
+    try { ms = Number(root.cronoEffectiveElapsedMs()) || 0; } catch (e) {}
+    try { max = CRONO_MAX_MIN; } catch (e) {}
+    return Math.min(ms, max * 60000);
+  }
+  function settle(run) {
+    if (!run || !run.focus) return run;
+    const now = elapsedMs();
+    const p = (run.passages || []).find(x => same(x.id, run.focus.id));
+    if (p) p.ms = (Number(p.ms) || 0) + Math.max(0, now - (Number(run.focus.from) || 0));
+    run.focus.from = now;
+    return run;
+  }
+  function setFocus(run, id) {
+    settle(run);
+    run.focus = id == null ? null : { id: String(id), from: elapsedMs() };
+  }
+  // Copia de la sesión en marcha con el tiempo al día (sin guardarla).
+  function liveRun() {
+    const st = cronoState();
+    const r = readJson(RUN_KEY);
+    if (!st || !st.state || st.state === 'idle' || st.isRest || !r || !same(r.runId, st.runId)) return null;
+    return settle({ ...r, focus: r.focus ? { ...r.focus } : null, passages: (r.passages || []).map(p => ({ ...p })) });
+  }
+  function focusPassage(id) {
+    const run = liveRun();
+    if (!run || !run.passages.some(p => same(p.id, id))) return;
+    setFocus(run, id);
+    writeJson(RUN_KEY, run);
+  }
+  function commitStudy(expectedRunId) {
+    const run = liveRun();
+    if (!run || !root.PassageIndex || (expectedRunId && !same(expectedRunId, run.runId))) return;
+    if (root.PassageIndex.upsertStudy(appDb(), run)) persist();
   }
 
   const passageRef = r => ({ id: r.id, kind: r.kind, name: r.name, obraId: r.obraId, movId: r.movId || null });
@@ -759,7 +820,7 @@
       const created = S.register(appDb(), t.obraId, name, new Date(), t.movId || null);
       if (!created) { toast('Ese nombre ya existe en otro movimiento'); focusNew(row); return; }
       const r = ensureRun();
-      if (r && !r.passages.some(x => same(x.id, created.id))) { r.passages.push(passageRef(created)); writeJson(RUN_KEY, r); }
+      if (r && !r.passages.some(x => same(x.id, created.id))) { r.passages.push(passageRef(created)); setFocus(r, created.id); writeJson(RUN_KEY, r); }
       persist();
       render(true);
       readyForNext(row, created.id);
@@ -792,7 +853,12 @@
       }
       if (act === 'remove') {
         const r = run();
-        if (r) { r.passages = r.passages.filter(x => !same(x.id, editing)); writeJson(RUN_KEY, r); }
+        if (r) {
+          settle(r);
+          r.passages = r.passages.filter(x => !same(x.id, editing));
+          if (r.focus && same(r.focus.id, editing)) setFocus(r, r.passages.length ? r.passages[r.passages.length - 1].id : null);
+          writeJson(RUN_KEY, r);
+        }
         editing = null;
         render(true);
         return;
@@ -811,6 +877,7 @@
       const found = t ? choices(appDb(), t).find(x => same(x.id, id)) : null;
       if (!found) return;
       r.passages.push(passageRef(found));
+      setFocus(r, found.id);
       writeJson(RUN_KEY, r);
       render(true);
     }
@@ -1094,6 +1161,7 @@
   }
 
   function flushShortRun(expectedRunId) {
+    commitStudy(expectedRunId);
     const st = cronoState();
     if (!st || !st.state || st.state === 'idle' || st.isRest || !st.runId) return;
     if (expectedRunId && !same(expectedRunId, st.runId)) return;
@@ -1165,5 +1233,5 @@
     else init();
   }
 
-  return { RATINGS, SOURCE, PICK_KEY, RUN_KEY, PASE_KEY, splitMinutes, bpmFrom, withBpm, renderLive: () => Live.render(true), pasePlan: () => Pase.read(), openPasePlanner: () => Pase.openPlanner(), choices, lastEntry, defaultIds, noteText, saveHecho, render: () => renderRow(true), picked: () => picked.slice() };
+  return { RATINGS, SOURCE, PICK_KEY, RUN_KEY, PASE_KEY, splitMinutes, bpmFrom, withBpm, renderLive: () => Live.render(true), pasePlan: () => Pase.read(), openPasePlanner: () => Pase.openPlanner(), choices, lastEntry, defaultIds, noteText, saveHecho, render: () => renderRow(true), picked: () => picked.slice(), toggle, liveRun, focusPassage, currentTarget, appDb, persist, toast, isIdle: () => { const st = cronoState(); return !st || !st.state || st.state === 'idle'; } };
 });

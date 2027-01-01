@@ -183,12 +183,14 @@ test('final note goes under the passages, does not leak, and the saved pase is s
 test('the taxímetro can be hidden and solidity is a bare line with its number', async ({ page }) => {
   await boot(page);
   await page.evaluate(() => { document.getElementById('cronoObraSelect').value = 'mov::w::m1'; cronoUpdateStartBtn(); renderCronoTargetSolidity(); });
-  await expect(page.locator('#cronoPianoGoalIdle')).toBeVisible();
+  // v589: oculto por defecto; se puede volver a encender en Ajustes.
+  await expect(page.locator('#cronoPianoGoalIdle')).toBeHidden();
   await page.evaluate(() => openSettings());
   await page.locator('#taximetroToggleBtn').click();
-  await expect(page.locator('#taximetroToggleBtn')).toHaveAttribute('aria-checked', 'false');
+  await expect(page.locator('#taximetroToggleBtn')).toHaveAttribute('aria-checked', 'true');
   await page.evaluate(() => showView('cronometro'));
-  await expect(page.locator('#cronoPianoGoalIdle')).toBeHidden();
+  await expect(page.locator('#cronoPianoGoalIdle')).toBeVisible();
+  await page.evaluate(() => CronoMinimal.toggleTaximetro());
   await page.reload({ waitUntil: 'domcontentloaded' });
   await ready(page);
   await expect(page.locator('#cronoPianoGoalIdle')).toBeHidden();

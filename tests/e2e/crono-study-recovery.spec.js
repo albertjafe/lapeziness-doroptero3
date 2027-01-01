@@ -7,7 +7,7 @@ async function prepare(page,data=fixture){
   await page.clock.install({time:new Date('2026-09-18T12:00:00+02:00')});
   await page.route('https://cdn.jsdelivr.net/**',r=>r.fulfill({status:200,contentType:'application/javascript',body:'/* offline fixture */'}));
   await page.addInitScript(data=>{
-    if(!localStorage.getItem('alberto_piano_v2'))localStorage.setItem('alberto_piano_v2',JSON.stringify(data));
+    if(!localStorage.getItem('alberto_piano_v2')){localStorage.setItem('crono_taximetro_v2','on');localStorage.setItem('alberto_piano_v2',JSON.stringify(data));}
   },data);
   await page.goto('/',{waitUntil:'load'});
   await page.evaluate(()=>cronoHydrate());

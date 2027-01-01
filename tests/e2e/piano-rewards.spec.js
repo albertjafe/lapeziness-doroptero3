@@ -19,7 +19,7 @@ async function prepare(page,viewport={width:1024,height:1194}){
   });
   await page.route('https://cdn.jsdelivr.net/**',route=>route.fulfill({status:200,contentType:'application/javascript',body:'/* isolated */'}));
   await page.addInitScript(data=>{
-    localStorage.setItem('alberto_piano_v2',JSON.stringify(data));
+    localStorage.setItem('crono_taximetro_v2', 'on');localStorage.setItem('alberto_piano_v2',JSON.stringify(data));
     localStorage.setItem('alberto_sync_v1',JSON.stringify({localRevision:0,dirtyRevision:0,lastSyncedRevision:0}));
   },fixture);
   await page.goto('/',{waitUntil:'domcontentloaded'});

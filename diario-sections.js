@@ -39,6 +39,9 @@
     const row={id:'section_'+encodeURIComponent(String(obraId)+'\u0000'+(movId?String(movId)+'\u0000':'')+key(value)),obraId,name:value,createdAt:stamp,updatedAt:stamp};
     if(movId)row.movId=movId;
     if(!Array.isArray(database.journalSections))database.journalSections=[];
+    // Mismo nombre que uno eliminado: vuelve ese (un id nunca se repite).
+    const gone=database.journalSections.find(x=>x&&x.id===row.id);
+    if(gone){Object.assign(gone,{name:value,updatedAt:stamp,deletedAt:null});if(gone.deleted)gone.deleted=false;return {...row,kind:'section',movement:''};}
     database.journalSections.push(row);
     return {...row,kind:'section',movement:''};
   }

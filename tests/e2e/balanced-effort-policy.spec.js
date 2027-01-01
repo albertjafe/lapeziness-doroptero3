@@ -6,7 +6,7 @@ async function prepare(page,width,height,time='2026-10-20T12:00:00+02:00'){
  await page.setViewportSize({width,height});await page.clock.install({time:new Date(time)});
  await page.route('https://cdn.jsdelivr.net/**',r=>r.fulfill({status:200,contentType:'text/javascript',body:'/* local fixture */'}));
  await page.route('**/*.supabase.co/**',r=>r.abort());
- await page.addInitScript(data=>{if(!localStorage.getItem('alberto_piano_v2'))localStorage.setItem('alberto_piano_v2',JSON.stringify(data));},fixture);
+ await page.addInitScript(data=>{if(!localStorage.getItem('alberto_piano_v2')){localStorage.setItem('crono_taximetro_v2','on');localStorage.setItem('alberto_piano_v2',JSON.stringify(data));}},fixture);
  await page.goto('/');await page.waitForFunction(()=>window.StudyIncentives&&window.CronoSaveResilience);
  await page.evaluate(async()=>{await cronoHydrate();showView('cronometro');});
 }

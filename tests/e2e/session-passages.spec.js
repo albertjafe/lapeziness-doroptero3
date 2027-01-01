@@ -173,9 +173,14 @@ test.describe('iPad', () => {
       document.getElementById('cronoObraSelect').value = 'mov::w::m1';
       cronoUpdateStartBtn();
     });
-    const row = page.locator('#cronoPassagePick');
-    await expect(row.getByRole('button', { name: 'Octavas' })).toBeVisible();
-    await expect(row.getByRole('button', { name: 'Añadir un pasaje' })).toBeVisible();
+    // Desde la v589, en el iPad los pasajes se eligen en el índice; arriba queda lo elegido.
+    const index = page.locator('#passageIndex');
+    await expect(index.getByRole('button', { name: 'Octavas', exact: true })).toBeVisible();
+    await expect(index.getByRole('button', { name: '＋ Pasaje' })).toBeVisible();
+    const chip = page.locator('#cronoPassagePick .sp-chip', { hasText: 'Octavas' });
+    await expect(chip).toBeHidden();
+    await index.getByRole('button', { name: 'Octavas', exact: true }).click();
+    await expect(chip).toBeVisible();
     await page.screenshot({ path: 'test-results/session-passages-ipad.png' });
   });
 
@@ -200,27 +205,26 @@ test.describe('iPad', () => {
       document.getElementById('cronoObraSelect').value = 'mov::w::m1';
       cronoUpdateStartBtn();
     });
-    const row = page.locator('#cronoPassagePick');
-    await expect(row.getByRole('button', { name: 'saltos reexpo' })).toBeAttached();
+    // Todos en el índice y, al elegirlos todos, la fila de arriba sigue dentro de la tarjeta.
+    const index = page.locator('#passageIndex');
+    for (const name of names) await index.locator('.pi-name', { hasText: name }).click();
+    await expect(page.locator('#cronoPassagePick .sp-chip.is-on')).toHaveCount(names.length);
+    const chips = page.locator('#cronoPassagePick .sp-chips');
     const box = await page.evaluate(() => {
-      const chips = document.querySelector('#cronoPassagePick .sp-chips');
+      const c = document.querySelector('#cronoPassagePick .sp-chips');
       const card = document.getElementById('cronoPassagePick').parentElement.getBoundingClientRect();
-      const r = chips.getBoundingClientRect();
-      return { left: r.left, right: r.right, cardLeft: card.left, cardRight: card.right, scrolls: chips.scrollWidth > chips.clientWidth, page: document.documentElement.scrollWidth, vw: innerWidth };
+      const r = c.getBoundingClientRect(), i = document.getElementById('passageIndex').getBoundingClientRect();
+      return { left: r.left, right: r.right, cardLeft: card.left, cardRight: card.right, indexLeft: i.left, indexRight: i.right, scrolls: c.scrollWidth > c.clientWidth, page: document.documentElement.scrollWidth, vw: innerWidth };
     });
     await page.screenshot({ path: 'test-results/session-passages-ipad-many.png' });
     expect(box.right).toBeLessThanOrEqual(box.cardRight + 1);
     expect(box.left).toBeGreaterThanOrEqual(box.cardLeft - 1);
+    expect(box.indexRight).toBeLessThanOrEqual(box.vw);
+    expect(box.indexLeft).toBeGreaterThanOrEqual(0);
     expect(box.scrolls).toBe(true);
     expect(box.page).toBeLessThanOrEqual(box.vw);
-    await expect(row.locator('.sp-chips')).toHaveClass(/fade-end/);
-    // «＋ Nuevo» no se desliza: está a la vista sin tocar la fila (v586).
-    const add = row.getByRole('button', { name: 'Añadir un pasaje' });
-    await expect(add).toBeInViewport({ ratio: 1 });
-    // El último pasaje se alcanza deslizando la fila, y el botón sigue ahí.
-    await row.locator('.sp-chips').evaluate(el => { el.scrollLeft = el.scrollWidth; });
-    await expect(row.locator('.sp-chips')).toHaveClass(/fade-start/);
-    await expect(row.locator('.sp-chips')).not.toHaveClass(/fade-end/);
-    await expect(add).toBeInViewport({ ratio: 1 });
+    await chips.evaluate(el => { el.scrollLeft = el.scrollWidth; });
+    await expect(chips).toHaveClass(/fade-start/);
+    await expect(chips).not.toHaveClass(/fade-end/);
   });
 });

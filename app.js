@@ -1,7 +1,7 @@
 // ─── DATA ───────────────────────────────────────────────────────────────────
 
 const DB_KEY = 'alberto_piano_v2';
-const APP_VERSION = '2027-01-01-sueno-cuatro-niveles-v588';
+const APP_VERSION = '2027-01-01-indice-pasajes-v589';
 // Auth & sync globals — declared with var to avoid TDZ errors
 var _authMode = 'login';
 var _sbClient = null;
@@ -22289,6 +22289,7 @@ function cronoSaveState() {
       notes: Array.isArray(crono.notes) ? crono.notes.slice(-80) : [],
       observation: crono.observation || '',
       quickDestelloNote: (crono.quickDestelloNote || '').slice(0, CRONO_DESTELLO_MAX_CHARS),
+      passageRun: crono.passageRun || null, // pasajes de la sesión (session-passages.js)
     };
     if (window.CronoStateStore) {
       window.CronoStateStore.save(snapshot).then(saved => {
@@ -22366,6 +22367,7 @@ function cronoLoadState(snapshot) {
           .filter(value => Number.isInteger(value) && [10, 5, 2, 1].includes(value))
       : (crono.notificationFiveMinuteSent ? [5] : []);
     crono.notificationLastMilestoneMinutes = Math.max(0, Number(s.notificationLastMilestoneMinutes) || 0);
+    crono.passageRun = s.passageRun || null;
     return true;
   } catch(e) { return false; }
 }

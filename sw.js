@@ -1,4 +1,4 @@
-const CACHE = 'estudio-v588';
+const CACHE = 'estudio-v589';
 const SAFE_PROMOTION_MARKER = './__safe-promotion-v1';
 const ASSETS = [
   "./supabase-sdk-v2-116-0.js",
@@ -9,7 +9,7 @@ const ASSETS = [
   "./study-edit.js?v=505",
   "./add-obra-difficulty.js?v=575",
   "./add-obra-difficulty.css?v=575",
-  "./app.js?v=588",
+  "./app.js?v=589",
   "./german-rewards.js?v=426",
   "./achievement-rewards.js?v=507",
   "./piano-rewards.js?v=511",
@@ -155,11 +155,13 @@ const ASSETS = [
   "./tasks-today.css?v=518",
   "./study-journey.js?v=476",
   "./study-journey.css?v=476",
-  "./diario-sections.js?v=537",
+  "./diario-sections.js?v=589",
   "./diario.js?v=547",
-  "./session-passages.js?v=586",
+  "./passage-index.js?v=589",
+  "./passage-index.css?v=589",
+  "./session-passages.js?v=589",
   "./session-passages.css?v=586",
-  "./crono-minimal.js?v=547",
+  "./crono-minimal.js?v=589",
   "./crono-minimal.css?v=547",
   "./diario.css?v=535",
   "./fonts/kalam-latin.woff2",

@@ -5,7 +5,7 @@ test('piano taximeter remains legible below Destellos',async({page},testInfo)=>{
   await page.route('https://cdn.jsdelivr.net/**',route=>route.fulfill({status:200,contentType:'application/javascript',body:'/* isolated */'}));
   await page.addInitScript(()=>{
     Object.defineProperty(navigator,'platform',{configurable:true,get:()=> 'MacIntel'});
-    localStorage.setItem('alberto_piano_v2',JSON.stringify({
+    localStorage.setItem('crono_taximetro_v2', 'on');localStorage.setItem('alberto_piano_v2',JSON.stringify({
       obras:[{id:'rach',name:'Concierto n.º 3',composer:'Rachmaninov',movimientos:[],sol:72,solHistory:[]}],
       eventos:[],sesiones:[],registro:[],sessionPlants:[],forestPlants:[],
       germanStudy:{version:1,materials:[],reviews:[],sessions:[],ledger:[],goals:[{id:'ebook',name:'E-book',amount:150,createdAt:'2026-09-01T10:00:00Z'}]}

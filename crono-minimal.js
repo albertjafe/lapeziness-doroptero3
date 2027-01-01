@@ -1,7 +1,8 @@
 /* Cronómetro minimalista (v547, 2-12-2026).
    1) Taxímetro opcional: Ajustes → «Taxímetro en el cronómetro» oculta la
-      hucha con los euros (#cronoPianoMoney y #cronoPianoGoalIdle). Se guarda
-      en este dispositivo (localStorage 'crono_taximetro' = 'off').
+      hucha con los euros (#cronoPianoMoney y #cronoPianoGoalIdle). Oculto por
+      defecto desde la v589 (en su sitio va el índice de la obra); se enciende
+      por dispositivo (localStorage 'crono_taximetro_v2' = 'on').
    2) Solidez mínima. Alberto: «una raya y una flecha o
    indicador para saber dónde está, con la cifra». La solidez la pone sobre
    todo la IA al leer el diario; aquí solo queda una línea discreta.
@@ -42,9 +43,9 @@
     update();
   }
 
-  const TAXI_KEY = 'crono_taximetro';
+  const TAXI_KEY = 'crono_taximetro_v2';
   function taximetroOn() {
-    try { return localStorage.getItem(TAXI_KEY) !== 'off'; } catch (e) { return true; }
+    try { return localStorage.getItem(TAXI_KEY) === 'on'; } catch (e) { return false; }
   }
   function applyTaximetro() {
     const on = taximetroOn();
