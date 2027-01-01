@@ -37,6 +37,18 @@ describe('body-log: sueño', () => {
     expect(B.setSleep(data, 'fatal')).toBeNull();
   });
 
+  it('four levels; old three-level answers are kept as they were', () => {
+    const data = { suenoEventos: [{ id: 'n1', at: at(9, 8).toISOString(), kind: 'noche', quality: 'bien', label: 'Dormí bien' }] };
+    expect(B.setSleep(data, 'muybien', at(10, 8))).toMatchObject({ quality: 'muybien', scale: 4, label: 'Dormí muy bien' });
+    expect(B.sleepByDay(data)).toEqual({ '2026-10-09': 'bien', '2026-10-10': 'muybien' });
+    expect(data.suenoEventos[0]).not.toHaveProperty('scale');
+    expect(B.dayLine(data, '2026-10-10')).toBe('Sueño: muy bien');
+    expect(B.sleepPromptHtml({}, at(10, 8)).match(/<button/g)).toHaveLength(4);
+    const body = B.recent(data, at(10, 12), 14);
+    expect(body.sleep).toMatchObject({ muybien: 1, bien: 1 });
+    expect(S.buildSummary({ body })).toContain('durmió muy bien');
+  });
+
   it('asks only in the morning and only until answered; Hoy never shows numbers', () => {
     const data = {};
     expect(B.sleepPromptHtml(data, at(10, 8))).toContain('¿Qué tal has dormido?');
@@ -62,7 +74,7 @@ describe('body-log: calendario e informe', () => {
     const body = B.recent(data, at(10, 12), 14);
     expect(body.days).toHaveLength(14);
     expect(body.sportDays).toBe(1);
-    expect(body.sleep).toEqual({ bien: 1, regular: 1, mal: 0, sinDato: 12 });
+    expect(body.sleep).toEqual({ muybien: 0, bien: 1, regular: 1, mal: 0, sinDato: 12 });
     const text = S.buildSummary({ body });
     expect(text).toContain('DEPORTE Y SUEÑO · últimos 14 días');
     expect(text).toContain('- 2026-10-09: cardio 30 min · durmió regular');

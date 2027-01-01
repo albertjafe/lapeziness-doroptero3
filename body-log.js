@@ -2,8 +2,10 @@
 
    Deporte = tipo (cardio / fuerza) y minutos. Se guarda en db.deporteEventos,
    la misma lista que el antiguo registro por caras (kind cardio/fuerza), ahora
-   con `minutes`. Sueño = una respuesta por noche (bien / regular / mal) en
-   db.suenoEventos con kind 'noche' (las siestas siguen siendo kind 'siesta').
+   con `minutes`. Sueño = una respuesta por noche (muy bien / bien /
+   regular / mal) en db.suenoEventos con kind 'noche' (las siestas siguen siendo
+   kind 'siesta'). Desde el 1-1-2027 hay cuatro niveles y cada registro lleva
+   `scale: 4`; sin `scale` es de la escala de tres, donde «bien» era el máximo.
 
    A propósito (ver USUARIO.md): en Hoy no hay medias ni números de sueño. La
    pregunta sale por la mañana hasta que se contesta y luego desaparece; las
@@ -17,7 +19,8 @@
   'use strict';
 
   const KINDS = { cardio: 'Cardio', fuerza: 'Fuerza' };
-  const QUALITY = { bien: 'Bien', regular: 'Regular', mal: 'Mal' };
+  const SLEEP_SCALE = 4;
+  const QUALITY = { muybien: 'Muy bien', bien: 'Bien', regular: 'Regular', mal: 'Mal' };
   const MINUTES = [15, 20, 30, 45, 60, 90];
   const SLEEP_PROMPT_UNTIL = 16; // después de esta hora ya no se pregunta (el día queda «sin dato»)
   const UNDO_MS = 4000;
@@ -46,7 +49,7 @@
     return out;
   }
 
-  // { 'YYYY-MM-DD': 'bien' | 'regular' | 'mal' } — la última respuesta del día.
+  // { 'YYYY-MM-DD': 'muybien' | 'bien' | 'regular' | 'mal' } — la última respuesta del día.
   function sleepByDay(data) {
     const out = {}, at = {};
     list(data, 'suenoEventos').forEach(e => {
@@ -105,7 +108,7 @@
   function setSleep(data, quality, now = new Date()) {
     if (!data || !QUALITY[quality]) return null;
     if (!Array.isArray(data.suenoEventos)) data.suenoEventos = [];
-    const rec = { id: newId('noche', now), at: now.toISOString(), date: now.toDateString(), kind: 'noche', quality, label: 'Dormí ' + QUALITY[quality].toLowerCase() };
+    const rec = { id: newId('noche', now), at: now.toISOString(), date: now.toDateString(), kind: 'noche', quality, scale: SLEEP_SCALE, label: 'Dormí ' + QUALITY[quality].toLowerCase() };
     data.suenoEventos.push(rec);
     return rec;
   }
@@ -143,7 +146,7 @@
       sportDays: rows.filter(r => r.cardio + r.fuerza > 0).length,
       cardioMin: rows.reduce((n, r) => n + r.cardio, 0),
       fuerzaMin: rows.reduce((n, r) => n + r.fuerza, 0),
-      sleep: { bien: rows.filter(r => r.sleep === 'bien').length, regular: rows.filter(r => r.sleep === 'regular').length, mal: rows.filter(r => r.sleep === 'mal').length, sinDato: rows.filter(r => !r.sleep).length },
+      sleep: { muybien: rows.filter(r => r.sleep === 'muybien').length, bien: rows.filter(r => r.sleep === 'bien').length, regular: rows.filter(r => r.sleep === 'regular').length, mal: rows.filter(r => r.sleep === 'mal').length, sinDato: rows.filter(r => !r.sleep).length },
     };
   }
 

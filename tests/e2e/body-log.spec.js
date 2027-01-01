@@ -19,6 +19,9 @@ test('Sueño: por la mañana una pregunta de un toque que desaparece al contesta
   await boot(page, 8);
   const prompt = page.locator('#mv2Hoy .bl-sleep');
   await expect(prompt).toContainText('¿Qué tal has dormido?');
+  await expect(prompt.getByRole('button')).toHaveText(['Muy bien', 'Bien', 'Regular', 'Mal']);
+  // Los cuatro caben en una fila del teléfono sin cortar el texto.
+  expect(await prompt.getByRole('button').evaluateAll(bs => bs.every(b => { const r = document.createRange(); r.selectNodeContents(b); return r.getBoundingClientRect().width <= b.clientWidth && b.offsetTop === bs[0].offsetTop; }))).toBe(true);
   await prompt.getByRole('button', { name: 'Regular' }).click();
   await expect(page.locator('#undoToastMsg')).toHaveText('Sueño: regular');
   await expect(page.locator('#mv2Hoy .bl-sleep')).toHaveCount(0);

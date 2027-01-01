@@ -164,9 +164,9 @@
     const s = body.sleep || {};
     const lines = [
       `- Deporte: ${body.sportDays} de ${body.days.length} días · cardio ${h(body.cardioMin)} · fuerza ${h(body.fuerzaMin)}`,
-      `- Sueño (cómo dijo que durmió): bien ${s.bien || 0} · regular ${s.regular || 0} · mal ${s.mal || 0} · sin dato ${s.sinDato || 0}`,
+      `- Sueño (cómo dijo que durmió; hasta el 1-1-2027 «bien» era el máximo): muy bien ${s.muybien || 0} · bien ${s.bien || 0} · regular ${s.regular || 0} · mal ${s.mal || 0} · sin dato ${s.sinDato || 0}`,
       ...body.days.filter(d => d.cardio || d.fuerza || d.sleep).map(d =>
-        `- ${d.day}: ${[d.cardio ? 'cardio ' + d.cardio + ' min' : '', d.fuerza ? 'fuerza ' + d.fuerza + ' min' : '', d.sleep ? 'durmió ' + d.sleep : ''].filter(Boolean).join(' · ')}`),
+        `- ${d.day}: ${[d.cardio ? 'cardio ' + d.cardio + ' min' : '', d.fuerza ? 'fuerza ' + d.fuerza + ' min' : '', d.sleep ? 'durmió ' + (d.sleep === 'muybien' ? 'muy bien' : d.sleep) : ''].filter(Boolean).join(' · ')}`),
     ];
     return ['DEPORTE Y SUEÑO · últimos ' + body.days.length + ' días («sin dato» = no lo apuntó):', ...lines].join('\n');
   }

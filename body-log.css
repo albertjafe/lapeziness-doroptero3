@@ -1,7 +1,11 @@
 /* Deporte y sueño (body-log.js). Tarjetas de Hoy v2 y hoja «Deporte». */
 html.mv2-hoy .mv2-card.bl-sleep { padding: 12px 14px; display: grid; gap: 10px; }
 html.mv2-hoy .bl-q { margin: 0; display: flex; align-items: center; gap: 9px; font-size: 15px; font-weight: 600; color: var(--text); }
-html.mv2-hoy .bl-choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+html.mv2-hoy .bl-choices { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+html.mv2-hoy .bl-choices .bl-choice { padding-inline: 4px; white-space: nowrap; }
+/* Tarjeta estrecha (teléfono pequeño o columna lateral): dos filas de dos. */
+html.mv2-hoy .mv2-card.bl-sleep { container-type: inline-size; }
+@container (max-width: 325px) { html.mv2-hoy .bl-choices { grid-template-columns: 1fr 1fr; } }
 .bl-choice, .bl-seg button, .bl-mins button {
   font: inherit; font-size: 15px; font-weight: 600; min-height: 44px; padding: 6px 10px; border-radius: 12px; cursor: pointer;
   border: 1px solid var(--border); background: var(--bg2, var(--bg)); color: var(--text);
