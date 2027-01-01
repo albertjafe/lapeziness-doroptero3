@@ -455,6 +455,17 @@ test('the iPhone Hoy card goes straight into the review and everything fits', as
   const card = page.locator('.dk-hoy');
   if (await card.count()) {
     await expect(card).toContainText('2 tarjetas');
+    // Solo «Escuchar paseando» y «Mazos ›» (v590): sin ellos no se llegaba al menú.
+    await expect(card.locator('.dk-hoy-more button:visible')).toHaveText(['Escuchar paseando', 'Mazos ›']);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await card.getByText('Mazos ›').click();
+    await expect(page.locator('.dk-walk-entry')).toBeVisible();
+    await page.evaluate(() => showView('session'));
+    await card.getByText('Escuchar paseando').click();
+    await expect(page.locator('#dkSheet')).toContainText('Escuchar paseando');
+    await page.locator('#dkSheet [data-dk="sheet-close"]').first().click();
+    await expect(page.locator('#dkSheet')).toBeHidden();
+    await page.evaluate(() => showView('session')); // la hoja se abre sobre la pantalla de Alemán
     await card.locator('.dk-hoy-main').click();
   } else await page.evaluate(() => GermanStudy.review());
   await expect(page.locator('#dkReview')).toBeVisible();

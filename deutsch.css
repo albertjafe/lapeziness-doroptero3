@@ -82,8 +82,11 @@ html.mv2-hoy .mv2-card.dk-hoy { padding: 0; overflow: hidden; }
 .dk-hoy.has-due .dk-hoy-go { color: #fff; background: var(--accent); }
 .dk-hoy.has-more .dk-hoy-go { color: #fff; background: var(--accent); }
 /* Debajo: los otros caminos (escuchar, estudio libre, mazos). En el teléfono no: la ficha queda de un toque. */
-.dk-hoy-more { display: none; }
-html:is(.mv2-tablet, .mv2-desk) .dk-hoy-more { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 14px 14px 68px; }
+.dk-hoy-more { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 14px 14px 68px; }
+/* En el teléfono solo «Escuchar paseando» y «Mazos ›» (lleva al menú de Alemán). */
+html:not(.mv2-tablet):not(.mv2-desk) .dk-hoy-more { padding-left: 14px; justify-content: space-between; }
+html:not(.mv2-tablet):not(.mv2-desk) .dk-hoy-more button { min-height: 44px; }
+html:not(.mv2-tablet):not(.mv2-desk) .dk-hoy-more button:not(:first-child):not(:last-child) { display: none; }
 .dk-hoy-more button { font: inherit; font-size: 14px; font-weight: 650; color: var(--text2); background: var(--bg3); border: 0; border-radius: 999px; padding: 7px 14px; min-height: 36px; cursor: pointer; }
 .dk-hoy-more button:last-child { color: var(--accent); background: none; }
 
